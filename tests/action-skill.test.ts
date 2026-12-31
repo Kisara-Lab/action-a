@@ -4,7 +4,7 @@ import {
   SkillRuntime,
   skillContains,
   type SkillDefinition,
-} from "@dewlight/action-skill";
+} from "@kisara-lab/action-skill";
 
 const SKILLS: Record<"thrust" | "thrust2" | "spin" | "jab", SkillDefinition> = {
   thrust: {

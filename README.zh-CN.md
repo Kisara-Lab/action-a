@@ -7,6 +7,7 @@
 > **分层程序化 2D 骨骼动画、帧率无关技能运行时与仿真时钟横版相机。**  
 > 抽离自 [晨露之门（Rogue Dewlight Gate）](https://github.com/Kisara-Lab/rogue-dewlight-gate) 的零依赖 TypeScript 核心库——无需 Spine / DragonBones 运行时，仅用极简关键帧叠加 10 级实时解算器，即可驱动响应物理与地形的 2D 动作角色。
 
+[![npm](https://img.shields.io/npm/v/%40kisara-lab%2Faction-a?label=npm&color=cb3837&logo=npm)](https://www.npmjs.com/org/kisara-lab)
 [![Version](https://img.shields.io/badge/version-v0.2.0-5c6ac4)](https://github.com/Kisara-Lab/action-a)
 ![Zero-Dep Core](https://img.shields.io/badge/core%20deps-0-2da44e)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178c6?logo=typescript&logoColor=white)
@@ -37,11 +38,11 @@
 
 三个包**彼此零耦合**，可成套使用，也可按需单独引入其中任意一个：
 
-| 包名                                                    | 定位                     |                运行时依赖                | 核心能力                                                                                                    |                    文档                    |
-| :------------------------------------------------------ | :----------------------- | :--------------------------------------: | :---------------------------------------------------------------------------------------------------------- | :----------------------------------------: |
-| **[`@dewlight/action-a`](packages/action-a)**           | 程序化 2D 骨骼动画引擎   | 核心 `0`<br/>（`/phaser` 可选 `phaser`） | 三层动作混合、贴脚与复杂地形、6 种武器 IK 流派、异常状态挣脱、悬浮弹反盾、受击布娃娃与受身、刀光拖尾        |   [README](packages/action-a/README.md)    |
-| **[`@dewlight/action-skill`](packages/action-skill)**   | 帧率无关招式与技能运行时 |                   `0`                    | 固定 `1/120 s` 子步、三阶段状态机、命中窗、强制位移、击飞、瞬移、重力缩放、二段连携、输入缓冲、命中确认取消 | [README](packages/action-skill/README.md)  |
-| **[`@dewlight/action-camera`](packages/action-camera)** | 仿真时钟 2D 横版动作相机 |                   `0`                    | 转向迟滞水平前瞻、垂直死区锚定、真下落跟随、Boss 竞技场/遭遇战构图、地标聚焦推拉、减少动态支持              | [README](packages/action-camera/README.md) |
+| 包名                                                      | 定位                     |                运行时依赖                | 核心能力                                                                                                    |                    文档                    |
+| :-------------------------------------------------------- | :----------------------- | :--------------------------------------: | :---------------------------------------------------------------------------------------------------------- | :----------------------------------------: |
+| **[`@kisara-lab/action-a`](packages/action-a)**           | 程序化 2D 骨骼动画引擎   | 核心 `0`<br/>（`/phaser` 可选 `phaser`） | 三层动作混合、贴脚与复杂地形、6 种武器 IK 流派、异常状态挣脱、悬浮弹反盾、受击布娃娃与受身、刀光拖尾        |   [README](packages/action-a/README.md)    |
+| **[`@kisara-lab/action-skill`](packages/action-skill)**   | 帧率无关招式与技能运行时 |                   `0`                    | 固定 `1/120 s` 子步、三阶段状态机、命中窗、强制位移、击飞、瞬移、重力缩放、二段连携、输入缓冲、命中确认取消 | [README](packages/action-skill/README.md)  |
+| **[`@kisara-lab/action-camera`](packages/action-camera)** | 仿真时钟 2D 横版动作相机 |                   `0`                    | 转向迟滞水平前瞻、垂直死区锚定、真下落跟随、Boss 竞技场/遭遇战构图、地标聚焦推拉、减少动态支持              | [README](packages/action-camera/README.md) |
 
 > **零游戏内容硬编码。** 骨架、贴图、槽位映射、动作片段、技能定义与相机边界全部由业务方传入；引擎自身从不写死任何骨骼名、动作名或技能 ID。
 
@@ -70,10 +71,18 @@ flowchart LR
 
 ## 快速上手
 
-### 1. `@dewlight/action-a/phaser` — 每帧驱动角色骨骼
+可通过 npm 按需单独安装任意包：
+
+```sh
+npm install @kisara-lab/action-a
+npm install @kisara-lab/action-skill
+npm install @kisara-lab/action-camera
+```
+
+### 1. `@kisara-lab/action-a/phaser` — 每帧驱动角色骨骼
 
 ```ts
-import { createPhaserActor } from "@dewlight/action-a/phaser";
+import { createPhaserActor } from "@kisara-lab/action-a/phaser";
 
 const actor = createPhaserActor(scene, heroRig, { texture: "hero-atlas" });
 
@@ -92,10 +101,10 @@ actor.draw({
 });
 ```
 
-### 2. `@dewlight/action-skill` — 1/120 s 确定性技能模拟
+### 2. `@kisara-lab/action-skill` — 1/120 s 确定性技能模拟
 
 ```ts
-import { SkillRuntime, skillContains } from "@dewlight/action-skill";
+import { SkillRuntime, skillContains } from "@kisara-lab/action-skill";
 
 const skills = new SkillRuntime(moveDefinitions);
 
@@ -116,10 +125,10 @@ for (const hit of step.hits) {
 }
 ```
 
-### 3. `@dewlight/action-camera` — 暂停冻结安全的横版相机
+### 3. `@kisara-lab/action-camera` — 暂停冻结安全的横版相机
 
 ```ts
-import { ActionCamera } from "@dewlight/action-camera";
+import { ActionCamera } from "@kisara-lab/action-camera";
 
 const camera = new ActionCamera();
 camera.update(
@@ -194,7 +203,7 @@ docs/media/           # README 引擎可视化展示截图
 
 当前处于预发布阶段（**`v0.2.0`**）：
 
-- **暂未发布至 npm。** 可直接克隆仓库体验或 vendoring 集成；`1.0.0` 前包名与 API 可能演进。
+- 已发布至 **`@kisara-lab/*`** npm 组织（`v0.2.0`），`1.0.0` 前 API 仍可能演进。
 - `action-a` 当前仅支持**双足双臂人形骨架**，暂不支持其他体构。
 - 内置渲染适配器仅支持 **Phaser 3（Canvas）**；其他引擎或 WebGL 可通过 `ActorView` 自行接入。
 
