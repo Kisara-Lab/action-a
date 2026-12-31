@@ -242,22 +242,43 @@ export interface WorldTransform extends Transform {
   d: number;
 }
 export type WorldPose = Record<string, WorldTransform>;
+const boneOrderCache = new WeakMap<
+  Bone[],
+  { names: string[]; parents: (string | undefined)[]; sorted: Bone[] }
+>();
+
 function orderedBones(bones: Bone[]): Bone[] {
-  // Zero-allocation fast path when bones are unique and already parent-before-child.
+  const cached = boneOrderCache.get(bones);
+  if (cached && cached.names.length === bones.length) {
+    let unchanged = true;
+    for (let i = 0; i < bones.length; i++) {
+      if (
+        bones[i].name !== cached.names[i] ||
+        bones[i].parent !== cached.parents[i]
+      ) {
+        unchanged = false;
+        break;
+      }
+    }
+    if (unchanged) return cached.sorted;
+  }
+
+  const seen = new Set<string>();
+  const names: string[] = new Array(bones.length);
+  const parents: (string | undefined)[] = new Array(bones.length);
   let inOrder = true;
   for (let i = 0; i < bones.length; i++) {
     const bone = bones[i];
-    const parentName = bone.parent;
-    let foundParent = !parentName;
-    for (let j = 0; j < i; j++) {
-      const prevName = bones[j].name;
-      if (prevName === bone.name)
-        throw new Error(`Duplicate bone "${bone.name}"`);
-      if (!foundParent && prevName === parentName) foundParent = true;
-    }
-    if (!foundParent) inOrder = false;
+    if (seen.has(bone.name)) throw new Error(`Duplicate bone "${bone.name}"`);
+    if (bone.parent && !seen.has(bone.parent)) inOrder = false;
+    seen.add(bone.name);
+    names[i] = bone.name;
+    parents[i] = bone.parent;
   }
-  if (inOrder) return bones;
+  if (inOrder) {
+    boneOrderCache.set(bones, { names, parents, sorted: bones });
+    return bones;
+  }
 
   const byName = new Map<string, Bone>();
   for (const bone of bones) byName.set(bone.name, bone);
@@ -282,6 +303,7 @@ function orderedBones(bones: Bone[]): Bone[] {
     sorted.push(bone);
   };
   for (const bone of bones) visit(bone);
+  boneOrderCache.set(bones, { names, parents, sorted });
   return sorted;
 }
 
