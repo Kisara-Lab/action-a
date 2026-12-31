@@ -2,15 +2,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ActionActor,
+  Animator,
+  CompiledClip,
   DollHitController,
   FloatingShieldController,
   RigPart,
   limbError,
+  restPose,
   sampleTrack,
   solveLimb,
+  worldPose,
   type ActorInput,
   type ActorState,
   type ActorView,
+  type Bone,
   type Clip,
   type DollHitProfile,
   type RigDefinition,
@@ -665,4 +670,117 @@ test("slope-only surface sampling anchors to surface.y instead of rootY", () => 
     avgOffsetY < 396,
     `expected feet anchored near surface.y=392, got avgY=${avgOffsetY}`,
   );
+});
+
+test("CompiledClip and Animator reject zero, negative, or non-finite duration", () => {
+  const bones: Bone[] = [{ name: "root", rest: {} }];
+  for (const duration of [0, -0.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    const badClip: Clip = { name: "bad", duration, loop: true, tracks: [] };
+    assert.throws(() => new CompiledClip(bones, badClip), RangeError);
+    assert.throws(
+      () => new Animator(bones).update(badClip, 0.2, 0.2),
+      RangeError,
+    );
+  }
+});
+
+test("worldPose handles out-of-order bones identically including reused output and rejects invalid hierarchies", () => {
+  const ordered: Bone[] = [
+    { name: "root", rest: { x: 100, y: 0 } },
+    { name: "arm", parent: "root", rest: { x: 10, y: 0 } },
+    { name: "hand", parent: "arm", rest: { x: 5, y: 0 } },
+  ];
+  const reversed: Bone[] = [ordered[2], ordered[1], ordered[0]];
+
+  const pose = restPose(reversed);
+  const outOrdered = worldPose(ordered, pose);
+  const outReversed = worldPose(reversed, pose);
+  assert.equal(outReversed.root.x, 100);
+  assert.equal(outReversed.arm.x, 110);
+  assert.equal(outReversed.hand.x, 115);
+  assert.deepEqual(outReversed.hand, outOrdered.hand);
+
+  // Reusing output across frames must not read stale parent matrix
+  pose.root.x = 240;
+  worldPose(reversed, pose, outReversed);
+  assert.equal(outReversed.root.x, 240);
+  assert.equal(outReversed.arm.x, 250);
+  assert.equal(outReversed.hand.x, 255);
+
+  // Invalid hierarchies throw explicitly
+  assert.throws(
+    () =>
+      worldPose(
+        [{ name: "arm", parent: "missing", rest: {} }],
+        restPose([{ name: "arm", rest: {} }]),
+      ),
+    /missing parent/i,
+  );
+  assert.throws(
+    () =>
+      worldPose(
+        [
+          { name: "a", parent: "b", rest: {} },
+          { name: "b", parent: "a", rest: {} },
+        ],
+        restPose([
+          { name: "a", rest: {} },
+          { name: "b", rest: {} },
+        ]),
+      ),
+    /cyclic/i,
+  );
+  assert.throws(
+    () =>
+      worldPose(
+        [
+          { name: "dup", rest: {} },
+          { name: "dup", rest: {} },
+        ],
+        restPose([{ name: "dup", rest: {} }]),
+      ),
+    /duplicate bone/i,
+  );
+});
+
+test("sampleTrack and CompiledClip normalize unsorted and duplicate-time keys without NaN", () => {
+  const unsorted: Track = {
+    bone: "arm",
+    channel: "x",
+    keys: [
+      { time: 0, value: 0 },
+      { time: 1, value: 100 },
+      { time: 0.5, value: -100 },
+    ],
+  };
+  assert.equal(sampleTrack(unsorted, 0.5), -100);
+  // Original array order is not mutated
+  assert.equal(unsorted.keys[1].time, 1);
+
+  const dupLinear: Track = {
+    bone: "arm",
+    channel: "x",
+    keys: [
+      { time: 0, value: 0 },
+      { time: 0, value: 10 },
+      { time: 1, value: 20 },
+    ],
+  };
+  assert.equal(sampleTrack(dupLinear, 0), 10);
+  assert.equal(sampleTrack(dupLinear, 0.5), 15);
+
+  const dupHermite: Track = {
+    bone: "arm",
+    channel: "x",
+    interpolation: "hermite",
+    keys: [
+      { time: 0, value: 0 },
+      { time: 0, value: 12 },
+      { time: 1, value: 24 },
+    ],
+  };
+  const h0 = sampleTrack(dupHermite, 0);
+  const hMid = sampleTrack(dupHermite, 0.5);
+  assert.equal(h0, 12);
+  assert.ok(Number.isFinite(hMid));
 });

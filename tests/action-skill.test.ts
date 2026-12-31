@@ -235,3 +235,104 @@ test("restoreAir recharges oncePerAir skills without touching the ground", () =>
   s.tick(6.0, air);
   assert.equal(s.reason("spin", air), null);
 });
+
+test("zero-time launch, blink, instant hit, and release fire strictly once across frame rates", () => {
+  const zeroSkills: Record<"instant", SkillDefinition> = {
+    instant: {
+      id: "instant",
+      cost: 0,
+      cooldown: 0,
+      duration: 0.3,
+      release: 0,
+      recovery: 0.2,
+      launch: { at: 0, speed: -500 },
+      blink: { at: 0, dx: 120, dy: 0 },
+      hits: [{ at: 0, end: 0, reach: 90, height: 80 }],
+    },
+  };
+  for (const fps of [10, 30, 120]) {
+    const s = new SkillRuntime(zeroSkills);
+    assert.equal(s.request("instant", ground), true);
+    let launches = 0;
+    let blinks = 0;
+    let hits = 0;
+    const events: string[] = [];
+    for (let i = 0; i < fps; i++) {
+      const step = s.tick(1 / fps, ground);
+      if (step.launch !== null) {
+        assert.equal(step.launch, -500);
+        launches++;
+      }
+      if (step.blink !== null) {
+        assert.deepEqual(step.blink, { dx: 120, dy: 0 });
+        blinks++;
+      }
+      hits += step.hits.length;
+      for (const e of step.events) events.push(e.type);
+    }
+    assert.equal(launches, 1, `fps=${fps}`);
+    assert.equal(blinks, 1, `fps=${fps}`);
+    assert.equal(hits, 1, `fps=${fps}`);
+    assert.deepEqual(
+      events,
+      ["prepare", "release", "hit", "recovery", "complete"],
+      `fps=${fps}`,
+    );
+  }
+});
+
+test("SkillRuntime rejects invalid negative or inverted timings", () => {
+  const ok: SkillDefinition = {
+    id: "ok",
+    cost: 0,
+    cooldown: 0,
+    duration: 0.3,
+    release: 0.05,
+    recovery: 0.2,
+    hits: [],
+  };
+  assert.throws(
+    () => new SkillRuntime({ bad: { ...ok, id: "bad", release: -0.01 } }),
+    RangeError,
+  );
+  assert.throws(
+    () => new SkillRuntime({ bad: { ...ok, id: "bad", recovery: -0.1 } }),
+    RangeError,
+  );
+  assert.throws(
+    () =>
+      new SkillRuntime({
+        bad: { ...ok, id: "bad", launch: { at: -0.05, speed: -300 } },
+      }),
+    RangeError,
+  );
+  assert.throws(
+    () =>
+      new SkillRuntime({
+        bad: { ...ok, id: "bad", blink: { at: -0.01, dx: 80, dy: 0 } },
+      }),
+    RangeError,
+  );
+  assert.throws(
+    () =>
+      new SkillRuntime({
+        bad: {
+          ...ok,
+          id: "bad",
+          hits: [{ at: -0.01, end: 0.1, reach: 50, height: 50 }],
+        },
+      }),
+    RangeError,
+  );
+  assert.throws(
+    () =>
+      new SkillRuntime({
+        bad: {
+          ...ok,
+          id: "bad",
+          hits: [{ at: 0.2, end: 0.1, reach: 50, height: 50 }],
+        },
+      }),
+    RangeError,
+  );
+});
