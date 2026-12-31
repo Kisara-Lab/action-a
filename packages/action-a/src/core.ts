@@ -68,10 +68,12 @@ function normalizeTrackKeys(keys: Key[]): Key[] {
   return sorted ? keys : [...keys].sort((a, b) => a.time - b.time);
 }
 
-export function sampleTrack(track: Track, time: number): number {
-  const rawKeys = track.keys;
-  if (!rawKeys.length) throw new Error("ACTION-A track requires a key");
-  const keys = normalizeTrackKeys(rawKeys);
+function sampleNormalizedTrack(
+  track: Track,
+  keys: Key[],
+  time: number,
+): number {
+  if (!keys.length) throw new Error("ACTION-A track requires a key");
   if (time < keys[0].time) return keys[0].value;
   if (time === keys[0].time) {
     let idx = 0;
@@ -122,6 +124,12 @@ export function sampleTrack(track: Track, time: number): number {
     );
   }
   return keys[keys.length - 1].value;
+}
+
+export function sampleTrack(track: Track, time: number): number {
+  const rawKeys = track.keys;
+  if (!rawKeys.length) throw new Error("ACTION-A track requires a key");
+  return sampleNormalizedTrack(track, normalizeTrackKeys(rawKeys), time);
 }
 export const CHANNELS: Channel[] = [
   "x",
@@ -205,7 +213,11 @@ export class CompiledClip {
       ? ((age % this.duration) + this.duration) % this.duration
       : clamp(age, 0, this.duration);
     for (const t of this.tracks)
-      pose[t.target][t.channel] = sampleTrack(t.track, time);
+      pose[t.target][t.channel] = sampleNormalizedTrack(
+        t.track,
+        t.track.keys,
+        time,
+      );
     return pose;
   }
 }
@@ -231,12 +243,19 @@ export interface WorldTransform extends Transform {
 }
 export type WorldPose = Record<string, WorldTransform>;
 function orderedBones(bones: Bone[]): Bone[] {
-  const seen = new Set<string>();
+  // Zero-allocation fast path when bones are unique and already parent-before-child.
   let inOrder = true;
-  for (const bone of bones) {
-    if (seen.has(bone.name)) throw new Error(`Duplicate bone "${bone.name}"`);
-    if (bone.parent && !seen.has(bone.parent)) inOrder = false;
-    seen.add(bone.name);
+  for (let i = 0; i < bones.length; i++) {
+    const bone = bones[i];
+    const parentName = bone.parent;
+    let foundParent = !parentName;
+    for (let j = 0; j < i; j++) {
+      const prevName = bones[j].name;
+      if (prevName === bone.name)
+        throw new Error(`Duplicate bone "${bone.name}"`);
+      if (!foundParent && prevName === parentName) foundParent = true;
+    }
+    if (!foundParent) inOrder = false;
   }
   if (inOrder) return bones;
 
