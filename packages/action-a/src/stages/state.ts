@@ -6,7 +6,11 @@ import {
   type FloatingShieldOutput,
 } from "../aegis/controller.ts";
 import { ContactController } from "../contact/controller.ts";
-import { AnimationLayer, type WorldPose } from "../core.ts";
+import {
+  AnimationLayer,
+  type WorldPose,
+  type WorldTransform,
+} from "../core.ts";
 import type { DollHitState } from "../doll-hit/state.ts";
 import type { IntentTarget } from "../intent/controller.ts";
 import { RecoveryController } from "../recovery/controller.ts";
@@ -18,6 +22,7 @@ import {
 
 import {
   SupportController,
+  type SupportInput,
   type SupportSurface,
 } from "../support/controller.ts";
 
@@ -151,6 +156,39 @@ export class ActorState {
   };
   /** Bones that lean with the chest: the torso and all of its descendants. */
   readonly chestBones: string[];
+  readonly chestWorld: (WorldTransform | undefined)[] = [];
+  readonly supportInputScratch: SupportInput = {
+    x: 0,
+    y: 0,
+    clock: 0,
+    vx: 0,
+    facing: 1,
+    grounded: true,
+    action: "idle",
+    enabled: true,
+    gait: 0,
+    turnAt: -999,
+    root: { x: 0, y: 0, rotation: 0 },
+    feet: [],
+    combatWeight: 0,
+    combatAge: 0,
+  };
+  readonly prevSupportInputScratch: SupportInput = {
+    x: 0,
+    y: 0,
+    clock: 0,
+    vx: 0,
+    facing: 1,
+    grounded: true,
+    action: "idle",
+    enabled: true,
+    gait: 0,
+    turnAt: -999,
+    root: { x: 0, y: 0, rotation: 0 },
+    feet: [],
+    combatWeight: 0,
+    combatAge: 0,
+  };
   /** Sprites in draw order; created once by the view, written by the solvers. */
   readonly parts = new Map<string, RigPart>();
   readonly contact = new ContactController();
@@ -190,15 +228,40 @@ export class ActorState {
   readonly rig: RigDefinition;
   constructor(rig: RigDefinition) {
     this.rig = rig;
+    const childrenByParent = new Map<string, string[]>();
+    for (const bone of rig.bones) {
+      if (!bone.parent) continue;
+      let list = childrenByParent.get(bone.parent);
+      if (!list) {
+        list = [];
+        childrenByParent.set(bone.parent, list);
+      }
+      list.push(bone.name);
+    }
     this.chestBones = [rig.slots.chest];
-    for (const bone of rig.bones)
-      if (bone.parent && this.chestBones.includes(bone.parent))
-        this.chestBones.push(bone.name);
+    const visited = new Set<string>(this.chestBones);
+    for (let i = 0; i < this.chestBones.length; i++) {
+      const children = childrenByParent.get(this.chestBones[i]);
+      if (!children) continue;
+      for (const child of children) {
+        if (!visited.has(child)) {
+          visited.add(child);
+          this.chestBones.push(child);
+        }
+      }
+    }
     this.layers = {
       locomotion: new AnimationLayer("locomotion", rig.bones),
       combat: new AnimationLayer("combat", rig.bones),
       reaction: new AnimationLayer("reaction", rig.bones),
     };
+  }
+  fillChestWorld(): readonly (WorldTransform | undefined)[] {
+    const n = this.chestBones.length;
+    this.chestWorld.length = n;
+    for (let i = 0; i < n; i++)
+      this.chestWorld[i] = this.world[this.chestBones[i]];
+    return this.chestWorld;
   }
   /** Actor-local point to scene coordinates, using the last drawn frame. */
   toWorld(p: Point): Point {
@@ -218,10 +281,11 @@ export class ActorState {
     this.hand.x = this.hand.y = 0;
     this.pelvisOffset.x = this.pelvisOffset.y = 0;
     this.world = {};
-    this.feet = [];
-    this.knees = [];
-    this.hips = [];
-    this.motes = [];
+    this.chestWorld.length = 0;
+    this.feet.length = 0;
+    this.knees.length = 0;
+    this.hips.length = 0;
+    this.motes.length = 0;
     this.last = null;
     this.gait = this.airWeight = this.armError = 0;
     this.turnAt = this.startAt = this.landAt = -999;
@@ -229,7 +293,9 @@ export class ActorState {
     this.lastCombat = undefined;
     this.combatInstance = undefined;
     this.surfaceSlope = 0;
-    this.edgeBalance = { active: false, side: 1, ratio: 0 };
+    this.edgeBalance.active = false;
+    this.edgeBalance.side = 1;
+    this.edgeBalance.ratio = 0;
     this.guardRecoil = 0;
     this.guardRecoilVel = 0;
     this.frozenAge = undefined;

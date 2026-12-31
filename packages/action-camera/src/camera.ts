@@ -68,27 +68,22 @@ export class ActionCamera {
       !reduced && age >= 0 && age < 3
         ? Math.min(1, age / 0.6) * Math.min(1, (3 - age) / 0.8)
         : 0;
-    const targetZoom =
+    let desiredZoom =
       baseZoom * (reduced ? 1 : ceremony > 0 ? 1 - ceremony * 0.065 : 1);
-    this.zoom = snap
-      ? targetZoom
-      : this.zoom + (targetZoom - this.zoom) * ease(5);
-
     if (target.arena) {
-      const arenaZoom = Math.min(
+      desiredZoom = Math.min(
         baseZoom,
         width / (target.arena.right - target.arena.left + 240),
       );
-      this.zoom = snap
-        ? arenaZoom
-        : this.zoom + (arenaZoom - this.zoom) * ease(5);
     } else if (target.encounter) {
-      const encZoom = Math.min(
+      desiredZoom = Math.min(
         baseZoom,
         width / (target.encounter.right - target.encounter.left + 160),
       );
-      this.zoom = snap ? encZoom : this.zoom + (encZoom - this.zoom) * ease(5);
     }
+    this.zoom = snap
+      ? desiredZoom
+      : this.zoom + (desiredZoom - this.zoom) * ease(5);
 
     const w = width / this.zoom;
     const h = height / this.zoom;

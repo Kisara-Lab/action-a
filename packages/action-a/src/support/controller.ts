@@ -120,7 +120,15 @@ export class SupportController {
     events: [],
   };
   private stopAt = -999;
-  private stopFeet: { x: number; y: number }[] = [];
+  private stopFeet = [
+    { x: 0, y: 0 },
+    { x: 0, y: 0 },
+  ];
+  private stopFeetCount = 0;
+  private oldFeet = [
+    { x: 0, y: 0 },
+    { x: 0, y: 0 },
+  ];
   private balanceX = 0;
   private skillFoot = { x: 0, y: 0 };
   reset() {
@@ -128,14 +136,16 @@ export class SupportController {
       Object.assign(c, contact(), { surfaceId: undefined }),
     );
     this.stopAt = -999;
-    this.stopFeet = [];
+    this.stopFeetCount = 0;
     this.balanceX = 0;
     this.output.balanceX = 0;
     this.output.pelvisY = this.output.chestLean = 0;
     this.output.mobile = this.output.planted = false;
     this.output.footSlopes[0] = this.output.footSlopes[1] = 0;
     this.output.surfaceSlope = 0;
-    this.output.edgeBalance = { active: false, side: 1, ratio: 0 };
+    this.output.edgeBalance.active = false;
+    this.output.edgeBalance.side = 1;
+    this.output.edgeBalance.ratio = 0;
     for (const target of this.output.targets)
       Object.assign(target, { x: 0, y: 0, stance: false });
     this.output.events.length = 0;
@@ -255,17 +265,21 @@ export class SupportController {
       input.grounded
     ) {
       this.stopAt = input.clock;
-      this.stopFeet = input.feet.map((p) => ({
-        x: previous.x + p.x * previous.facing,
-        y: previous.y + p.y,
-      }));
+      const n = Math.min(2, input.feet.length);
+      this.stopFeetCount = n;
+      for (let i = 0; i < n; i++) {
+        this.stopFeet[i].x = previous.x + input.feet[i].x * previous.facing;
+        this.stopFeet[i].y = previous.y + input.feet[i].y;
+      }
     }
-    const oldFeet = previous
-      ? input.feet.map((p) => ({
-          x: previous.x + p.x * previous.facing,
-          y: previous.y + p.y,
-        }))
-      : [];
+    let oldFeetCount = 0;
+    if (previous) {
+      oldFeetCount = Math.min(2, input.feet.length);
+      for (let i = 0; i < oldFeetCount; i++) {
+        this.oldFeet[i].x = previous.x + input.feet[i].x * previous.facing;
+        this.oldFeet[i].y = previous.y + input.feet[i].y;
+      }
+    }
     const mobile =
       rig.support.enabled &&
       input.grounded &&
@@ -303,11 +317,9 @@ export class SupportController {
         edgeSide = dropDir * input.facing >= 0 ? 1 : -1;
       }
     }
-    this.output.edgeBalance = {
-      active: edgeActive,
-      side: edgeSide,
-      ratio: edgeRatio,
-    };
+    this.output.edgeBalance.active = edgeActive;
+    this.output.edgeBalance.side = edgeSide;
+    this.output.edgeBalance.ratio = edgeRatio;
     for (let i = 0; i < 2; i++) {
       const sign = i ? 1 : -1,
         phase = (input.gait + i * 0.5) % 1;
@@ -326,7 +338,7 @@ export class SupportController {
         !contact.planted &&
         input.clock - this.stopAt < 0.08 + (input.clock - previous.clock);
       // A swing foot settles over 80ms rather than snapping to its neutral target.
-      if (stoppedSwing && this.stopFeet[i]) {
+      if (stoppedSwing && i < this.stopFeetCount) {
         const u = clamp((input.clock - this.stopAt) / 0.08);
         localX = (this.stopFeet[i].x - input.x) * input.facing;
         localY = (this.stopFeet[i].y - input.y) * (1 - u);
@@ -454,20 +466,20 @@ export class SupportController {
         if (edgeActive && sign === edgeSide) {
           localX = edgeSide * (rig.footSpan * 0.85 + 2);
           localY = 5 + Math.sin(input.clock * 5.2) * 2.5 * edgeRatio;
-        } else if (oldFeet[i] && previous) {
-          const target = {
-            x: input.x + localX * input.facing,
-            y: input.y + localY,
-          };
-          const dx = target.x - oldFeet[i].x,
-            dy = target.y - oldFeet[i].y;
+        } else if (i < oldFeetCount && previous) {
+          const targetX = input.x + localX * input.facing;
+          const targetY = input.y + localY;
+          const ox = this.oldFeet[i].x;
+          const oy = this.oldFeet[i].y;
+          const dx = targetX - ox,
+            dy = targetY - oy;
           const weight = Math.min(
             1,
             (Math.max(0, input.clock - previous.clock) * 900) /
               Math.max(0.001, Math.hypot(dx, dy)),
           );
-          localX = (oldFeet[i].x + dx * weight - input.x) * input.facing;
-          localY = oldFeet[i].y + dy * weight - input.y;
+          localX = (ox + dx * weight - input.x) * input.facing;
+          localY = oy + dy * weight - input.y;
         } else if (planted) {
           localY = Math.min(localY, terrain.deltaY);
         }

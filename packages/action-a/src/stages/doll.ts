@@ -129,7 +129,7 @@ export class DollStage {
     const spin = dt > 0 ? (angle - this.lastAngle) / dt : 0;
     this.bendSpine(input, spin, floor, dt);
     rotateAbout(
-      state.chestBones.map((name) => world[name]),
+      state.fillChestWorld(),
       world[slots.chest].x,
       world[slots.chest].y,
       this.bend,

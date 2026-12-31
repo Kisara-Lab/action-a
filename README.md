@@ -8,11 +8,11 @@
 > Zero-dependency TypeScript cores extracted from [Rogue Dewlight Gate](https://github.com/Kisara-Lab/rogue-dewlight-gate) — turn minimal authored clips into physics-responsive 2D action characters without a Spine or DragonBones runtime.
 
 [![npm](https://img.shields.io/npm/v/%40kisara-lab%2Faction-a?label=npm&color=cb3837&logo=npm)](https://www.npmjs.com/org/kisara-lab)
-[![Version](https://img.shields.io/badge/version-v0.2.0-5c6ac4)](https://github.com/Kisara-Lab/action-a)
+[![Version](https://img.shields.io/badge/version-v0.2.1-5c6ac4)](https://github.com/Kisara-Lab/action-a)
 ![Zero-Dep Core](https://img.shields.io/badge/core%20deps-0-2da44e)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178c6?logo=typescript&logoColor=white)
 ![Phaser 3](https://img.shields.io/badge/adapter-Phaser%203%20Canvas-7c3aed)
-![Tests](https://img.shields.io/badge/unit%20tests-29%20passed-2da44e)
+![Tests](https://img.shields.io/badge/unit%20tests-33%20passed-2da44e)
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-Dewlight%20Gate-2ea44f?logo=github)](https://kisara-lab.github.io/rogue-dewlight-gate/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -191,7 +191,7 @@ packages/
 │   └── src/phaser/     # Phaser 3 Canvas adapter
 ├── action-skill/     # 1/120 s move & skill runtime
 └── action-camera/    # simulation-clock 2D side-scrolling camera
-tests/                # 29 engine-only unit tests (no game content)
+tests/                # 33 engine-only unit tests (no game content)
 docs/media/           # visual showcase screenshots
 ```
 
@@ -201,9 +201,9 @@ Inside this workspace, packages resolve to TypeScript source via the `"source"` 
 
 ## Status & Limits
 
-Pre-release (**`v0.2.0`**):
+Pre-release (**`v0.2.1`**):
 
-- Published under the **`@kisara-lab/*`** npm scope (`v0.2.0`). APIs may still evolve before `1.0.0`.
+- Published under the **`@kisara-lab/*`** npm scope (`v0.2.1`). APIs may still evolve before `1.0.0`.
 - `action-a` rigs currently assume **bipeds with two arms**. Other body plans are not supported yet.
 - The built-in renderer adapter targets **Phaser 3 (Canvas)**. Implement `ActorView` for other renderers.
 

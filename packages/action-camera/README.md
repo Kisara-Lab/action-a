@@ -5,7 +5,7 @@ look-ahead, vertical deadzone anchoring, true-fall tracking, arena and encounter
 framing, look-up/down offsets, landmark focus pulls, bounds clamping and
 reduced-motion support. Pure TypeScript, no dependencies, no renderer.
 
-Status: pre-release (`v0.2.0`), extracted from Dewlight Gate. The API may
+Status: pre-release (`v0.2.1`), extracted from Dewlight Gate. The API may
 change.
 
 ## Use
@@ -57,3 +57,9 @@ renderer.setZoom(camera.zoom);
 - **Focus pulls** — `focusOn(x, y, clock)` glides smoothly toward a landmark
   over 3 seconds (automatically cancelled if the player moves away or when
   `reduced` is true).
+
+## What's new in `0.2.1`
+
+- Fixed double exponential zoom damping when transitioning into `arena` or
+  `encounter` framing without snapping, so `camera.zoom` converges cleanly to
+  the exact target zoom.

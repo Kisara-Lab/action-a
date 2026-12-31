@@ -8,11 +8,11 @@
 > 抽离自 [晨露之门（Rogue Dewlight Gate）](https://github.com/Kisara-Lab/rogue-dewlight-gate) 的零依赖 TypeScript 核心库——无需 Spine / DragonBones 运行时，仅用极简关键帧叠加 10 级实时解算器，即可驱动响应物理与地形的 2D 动作角色。
 
 [![npm](https://img.shields.io/npm/v/%40kisara-lab%2Faction-a?label=npm&color=cb3837&logo=npm)](https://www.npmjs.com/org/kisara-lab)
-[![Version](https://img.shields.io/badge/version-v0.2.0-5c6ac4)](https://github.com/Kisara-Lab/action-a)
+[![Version](https://img.shields.io/badge/version-v0.2.1-5c6ac4)](https://github.com/Kisara-Lab/action-a)
 ![Zero-Dep Core](https://img.shields.io/badge/core%20deps-0-2da44e)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178c6?logo=typescript&logoColor=white)
 ![Phaser 3](https://img.shields.io/badge/adapter-Phaser%203%20Canvas-7c3aed)
-![Tests](https://img.shields.io/badge/unit%20tests-29%20passed-2da44e)
+![Tests](https://img.shields.io/badge/unit%20tests-33%20passed-2da44e)
 [![Live Demo](https://img.shields.io/badge/在线试玩-晨露之门-2ea44f?logo=github)](https://kisara-lab.github.io/rogue-dewlight-gate/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -191,7 +191,7 @@ packages/
 │   └── src/phaser/     # Phaser 3 Canvas 适配器
 ├── action-skill/     # 1/120 s 招式与技能运行时
 └── action-camera/    # 仿真时钟 2D 横版相机
-tests/                # 29 项纯引擎单测（零游戏内容）
+tests/                # 33 项纯引擎单测（零游戏内容）
 docs/media/           # README 引擎可视化展示截图
 ```
 
@@ -201,9 +201,9 @@ docs/media/           # README 引擎可视化展示截图
 
 ## 状态与限制
 
-当前处于预发布阶段（**`v0.2.0`**）：
+当前处于预发布阶段（**`v0.2.1`**）：
 
-- 已发布至 **`@kisara-lab/*`** npm 组织（`v0.2.0`），`1.0.0` 前 API 仍可能演进。
+- 已发布至 **`@kisara-lab/*`** npm 组织（`v0.2.1`），`1.0.0` 前 API 仍可能演进。
 - `action-a` 当前仅支持**双足双臂人形骨架**，暂不支持其他体构。
 - 内置渲染适配器仅支持 **Phaser 3（Canvas）**；其他引擎或 WebGL 可通过 `ActorView` 自行接入。
 

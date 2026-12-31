@@ -1,6 +1,6 @@
 {
   "name": "@kisara-lab/action-a",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Layered procedural skeletal animation for 2D action characters: clips, IK limbs, balance, hit ragdoll.",
   "license": "MIT",
   "type": "module",
