@@ -20,7 +20,7 @@ import {
   type DollHitProfile,
   type RigDefinition,
   type Track,
-} from "@dewlight/action-a";
+} from "@kisara-lab/action-a";
 
 test("a two-bone limb keeps its segment lengths wherever the target is", () => {
   const out = { jointX: 0, jointY: 0, x: 0, y: 0 };

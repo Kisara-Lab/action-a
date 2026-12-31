@@ -1,4 +1,4 @@
-# @dewlight/action-skill
+# @kisara-lab/action-skill
 
 Frame-rate independent simulation of character skills: three phases
 (anticipation, release, recovery), hit windows, forced movement, launches,
@@ -16,7 +16,7 @@ change.
 ## Use
 
 ```ts
-import { SkillRuntime, skillContains } from "@dewlight/action-skill";
+import { SkillRuntime, skillContains } from "@kisara-lab/action-skill";
 
 const skills = new SkillRuntime({
   thrust: {

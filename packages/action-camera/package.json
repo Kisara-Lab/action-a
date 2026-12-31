@@ -1,5 +1,5 @@
 {
-  "name": "@dewlight/action-camera",
+  "name": "@kisara-lab/action-camera",
   "version": "0.2.0",
   "description": "Simulation-clock 2D side-scrolling action camera with turn-hysteresis look-ahead, vertical deadzone anchoring, arena framing, and reduced-motion support.",
   "license": "MIT",
@@ -15,7 +15,20 @@
   "files": [
     "dist",
     "src",
-    "README.md"
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "2d",
+    "camera",
+    "side-scroller",
+    "platformer",
+    "action-game",
+    "game-dev",
+    "typescript"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json"

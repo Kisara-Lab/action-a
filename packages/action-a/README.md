@@ -1,4 +1,4 @@
-# @dewlight/action-a
+# @kisara-lab/action-a
 
 Layered, procedural skeletal animation for 2D action characters. Authored
 clips are blended on three layers (locomotion, combat, reaction) and then
@@ -6,7 +6,7 @@ corrected by solvers: planted feet and balance, complex terrain adaptation,
 multi-weapon arm IK, status ailment choreography, an autonomous floating parry
 shield, body impulses, attention, a hit ragdoll and the get-up after it.
 
-The core has no dependencies and no renderer. `@dewlight/action-a/phaser`
+The core has no dependencies and no renderer. `@kisara-lab/action-a/phaser`
 draws it in a Phaser 3 scene (Canvas renderer).
 
 Status: pre-release (`v0.2.0`), extracted from Dewlight Gate. The API may
@@ -15,8 +15,8 @@ change.
 ## Use
 
 ```ts
-import { createPhaserActor } from "@dewlight/action-a/phaser";
-import type { RigDefinition } from "@dewlight/action-a";
+import { createPhaserActor } from "@kisara-lab/action-a/phaser";
+import type { RigDefinition } from "@kisara-lab/action-a";
 
 const hero: RigDefinition = {
   kind: "hero",

@@ -1,5 +1,5 @@
 {
-  "name": "@dewlight/action-skill",
+  "name": "@kisara-lab/action-skill",
   "version": "0.2.0",
   "description": "Frame-rate independent skill and move simulation: phases, hit windows, cooldowns, buffering.",
   "license": "MIT",
@@ -15,7 +15,21 @@
   "files": [
     "dist",
     "src",
-    "README.md"
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "2d",
+    "action-game",
+    "skill-system",
+    "combat",
+    "input-buffer",
+    "fixed-timestep",
+    "game-dev",
+    "typescript"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json"

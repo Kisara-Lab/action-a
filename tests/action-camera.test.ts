@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ActionCamera, type CameraTarget } from "@dewlight/action-camera";
+import { ActionCamera, type CameraTarget } from "@kisara-lab/action-camera";
 
 function makeTarget(overrides: Partial<CameraTarget> = {}): CameraTarget {
   return {

@@ -4,6 +4,7 @@ dist/
 .env
 .env.*
 *.env
+npm/
 *.pem
 *.key
 .DS_Store

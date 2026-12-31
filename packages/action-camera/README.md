@@ -1,4 +1,4 @@
-# @dewlight/action-camera
+# @kisara-lab/action-camera
 
 Simulation-clock 2D side-scrolling action camera with turn-hysteresis
 look-ahead, vertical deadzone anchoring, true-fall tracking, arena and encounter
@@ -11,7 +11,7 @@ change.
 ## Use
 
 ```ts
-import { ActionCamera } from "@dewlight/action-camera";
+import { ActionCamera } from "@kisara-lab/action-camera";
 
 const camera = new ActionCamera();
 
