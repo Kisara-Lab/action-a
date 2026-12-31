@@ -1,80 +1,202 @@
+<div align="center">
+
 # ACTION-A
 
-Three small TypeScript libraries for 2D action games, extracted from the game
-[Dewlight Gate](https://github.com/Kisara-Lab/rogue-dewlight-gate).
+**English** | [简体中文](README.zh-CN.md)
 
-- **[`@dewlight/action-a`](packages/action-a)** — layered, procedural skeletal
-  animation. Authored clips are blended on locomotion, combat and reaction
-  layers, then corrected by solvers: planted feet and balance, complex terrain
-  (steps, slopes, ledge balance, wall-slide bracing), multi-weapon IK styles
-  (`blade`, `bow`, `staff`, `greatsword`, `shield`, `spellblade`), status
-  ailments & breakout bursts, an autonomous floating parry shield, body
-  impulses, attention, a hit ragdoll and the get-up after it. The core has no
-  dependencies and no renderer; `@dewlight/action-a/phaser` draws it in
-  Phaser 3 (Canvas).
-- **[`@dewlight/action-skill`](packages/action-skill)** — frame-rate independent
-  simulation of moves and skills: three phases, hit windows, forced movement,
-  launches, instant blinks, gravity scaling, two-stage follow-ups, cooldowns,
-  input buffering, hit-confirmed cancels, air-charge resets and per-target hit
-  de-duplication. Pure logic, no dependencies.
-- **[`@dewlight/action-camera`](packages/action-camera)** — simulation-clock 2D
-  side-scrolling action camera: turn-hysteresis horizontal look-ahead, vertical
-  deadzone anchoring, true-fall tracking, arena/encounter framing, look-up/down
-  offsets, smooth focus pulls, bounds clamping and reduced-motion support. Pure
-  logic, no dependencies.
+> **Layered procedural skeletal animation, frame-rate independent skill simulation, and a simulation-clock 2D camera.**  
+> Zero-dependency TypeScript cores extracted from [Rogue Dewlight Gate](https://github.com/Kisara-Lab/rogue-dewlight-gate) — turn minimal authored clips into physics-responsive 2D action characters without a Spine or DragonBones runtime.
 
-The three packages do not depend on each other. Use any one alone.
+[![Version](https://img.shields.io/badge/version-v0.2.0-5c6ac4)](https://github.com/Kisara-Lab/action-a)
+![Zero-Dep Core](https://img.shields.io/badge/core%20deps-0-2da44e)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178c6?logo=typescript&logoColor=white)
+![Phaser 3](https://img.shields.io/badge/adapter-Phaser%203%20Canvas-7c3aed)
+![Tests](https://img.shields.io/badge/unit%20tests-29%20passed-2da44e)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Dewlight%20Gate-2ea44f?logo=github)](https://kisara-lab.github.io/rogue-dewlight-gate/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-## Status
+[Visual Showcase](#visual-showcase) · [Packages](#packages-at-a-glance) · [Pipeline](#how-action-a-works) · [Quick Start](#quick-taste) · [Capabilities](#key-capabilities) · [Development](#development)
 
-Pre-release (`v0.2.0`).
+</div>
 
-- **Not on npm yet.** Clone the repository to try it. The package names may
-  change before the first publish.
-- The API may change without notice.
-- `action-a` rigs are bipeds with two arms. Other body plans are not supported.
-- The only renderer is Phaser 3 with the Canvas renderer. `ActorView` is the
-  seam for writing another.
+---
 
-## Using it
+## Visual Showcase
 
-Each package has its own README with a minimal example:
+Captured live from the **ACTION-A** and **ACTION-SKILL** debug labs and production stages inside [Rogue Dewlight Gate](https://github.com/Kisara-Lab/rogue-dewlight-gate):
 
-- [packages/action-a/README.md](packages/action-a/README.md)
-- [packages/action-skill/README.md](packages/action-skill/README.md)
-- [packages/action-camera/README.md](packages/action-camera/README.md)
+|                           Real-Time Skeleton, Contacts & Swing Trail                            |                          120 Hz Skill Hit Window & Buffered Combo                           |
+| :---------------------------------------------------------------------------------------------: | :-----------------------------------------------------------------------------------------: |
+| ![Skeleton joints, contact markers, weapon axis and swing trail](docs/media/action-a-bones.png) | ![Active 120 Hz skill hitbox, dash trail and grip markers](docs/media/action-skill-lab.png) |
+| **One Biped Rig, Five Weapon IK Styles (`blade` / `shield` / `bow` / `staff` / `spellblade`)**  |                    **Slope-Matched Boots & Torso Balance Compensation**                     |
+|            ![Multi-weapon Elven Legion and hero rigs](docs/media/weapon-styles.png)             |    ![Hero standing on a sloped surface with matched boots](docs/media/terrain-slope.png)    |
 
-None of the packages ship game content. You supply the rig (bones, sprites,
-which bone plays which role), the clips, the action traits, the skill
-definitions and the camera bounds; the engines never name a bone, an action or
-a skill themselves.
+---
+
+## Packages at a Glance
+
+The three packages **do not depend on each other** — adopt the full stack or pull in just one.
+
+| Package                                                 | Role                                        |                  Runtime Deps                  | Key Features                                                                                                                                                            |                    Docs                    |
+| :------------------------------------------------------ | :------------------------------------------ | :--------------------------------------------: | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------: |
+| **[`@dewlight/action-a`](packages/action-a)**           | Procedural 2D skeletal animation engine     | `0` core<br/>(`phaser` optional for `/phaser`) | 3-layer clip blending, terrain & foot planting, 6 weapon IK styles, status ailments, floating parry shield, hit ragdoll & recovery, weapon trails                       |   [README](packages/action-a/README.md)    |
+| **[`@dewlight/action-skill`](packages/action-skill)**   | Frame-rate independent move & skill runtime |                      `0`                       | Fixed `1/120 s` substeps, 3 phases, hit windows, forced movement, launches, instant blinks, gravity scaling, 2-stage follow-ups, input buffering, hit-confirmed cancels | [README](packages/action-skill/README.md)  |
+| **[`@dewlight/action-camera`](packages/action-camera)** | Simulation-clock 2D side-scrolling camera   |                      `0`                       | Turn-hysteresis look-ahead, vertical deadzone anchoring, true-fall tracking, arena/encounter framing, landmark focus pulls, reduced motion                              | [README](packages/action-camera/README.md) |
+
+> **Zero game content baked in.** You supply the rig (bones, textures, role slots), clips, action traits, skill definitions, and camera bounds. The engines never hardcode a bone name, action name, or skill ID.
+
+---
+
+## How `action-a` Works
+
+Gameplay **always owns the truth** (`x`, `y`, `vx`, `vy`, state). Every tick, `action-a` reads a plain `ActorInput` snapshot, runs a deterministic 10-stage solver pipeline, and emits transforms without ever mutating gameplay physics:
+
+```mermaid
+flowchart LR
+  IN["ActorInput (read-only)"] --> C["compose (3-layer blend)"]
+  C --> E["express (attention & recoil)"]
+  E --> L["legs (planting, terrain & balance)"]
+  L --> G["grip (6 weapon IK) / doll (ragdoll)"]
+  G --> B["brace (landing & wall)"]
+  B --> F["follow (cape & scarf inertia)"]
+  F --> S["floatingShield (spring solver)"]
+  S --> V["view (ActorView submit)"]
+  V --> T["trail (subsampled ribbon)"]
+```
+
+Each stage lives in its own focused file inside [`packages/action-a/src/stages/`](packages/action-a/src/stages), making custom extensions straightforward.
+
+---
+
+## Quick Taste
+
+### 1. `@dewlight/action-a/phaser` — Animate a rig every tick
+
+```ts
+import { createPhaserActor } from "@dewlight/action-a/phaser";
+
+const actor = createPhaserActor(scene, heroRig, { texture: "hero-atlas" });
+
+// Called once per simulation tick (read-only gameplay snapshot)
+actor.draw({
+  x,
+  y,
+  clock,
+  facing,
+  vx,
+  vy,
+  grounded,
+  action: "slash",
+  age: clock - attackStartedAt,
+  instance: `attack:${attackStartedAt}`,
+});
+```
+
+### 2. `@dewlight/action-skill` — Deterministic 1/120 s skill simulation
+
+```ts
+import { SkillRuntime, skillContains } from "@dewlight/action-skill";
+
+const skills = new SkillRuntime(moveDefinitions);
+
+skills.request("thrust", { energy, grounded, facing }); // buffers for 0.2 s by default
+const step = skills.tick(dt, { energy, grounded, facing, blocked: stunned });
+
+energy -= step.cost;
+x += step.dx;
+if (step.blink) {
+  x += step.blink.dx;
+  y += step.blink.dy;
+}
+for (const hit of step.hits) {
+  for (const enemy of enemies) {
+    if (skillContains(hit, { x, y }, enemy) && skills.claim(hit, enemy.id))
+      damage(enemy);
+  }
+}
+```
+
+### 3. `@dewlight/action-camera` — Pause-safe 2D action framing
+
+```ts
+import { ActionCamera } from "@dewlight/action-camera";
+
+const camera = new ActionCamera();
+camera.update(
+  { x, y, vx, vy, clock: simTime, onGround, groundY, lookDown, arena },
+  width,
+  height,
+  baseZoom,
+  worldWidth,
+  floorY,
+  reducedMotion,
+  minX,
+);
+renderer.setScroll(camera.x, camera.y);
+renderer.setZoom(camera.zoom);
+```
+
+Full API references and complete examples live in each package README:
+[action-a](packages/action-a/README.md) · [action-skill](packages/action-skill/README.md) · [action-camera](packages/action-camera/README.md)
+
+---
+
+## Key Capabilities
+
+- **6 Weapon IK Styles**: `"blade"`, `"bow"` (`bowDraw` / `bowTwang` / `aimPitch`), `"staff"` (`castCharge` / `castColor`), `"greatsword"` (two-handed pommel IK & blend), `"shield"` (brace, damped recoil, guard break), and `"spellblade"` (offhand cast, dual cast, blade enchants).
+- **Complex Terrain Adaptation**: Per-foot height sampling (`support.heightAt`) for steps and curbs, slope-matched boot angles and torso pitch (`support.slope`), single-leg ledge balance (`edgeBalance`), and airborne wall-slide back-palm bracing (`wallContact`).
+- **Status Ailments & Breakout Bursts**: Built-in `StatusController` handling `snared`, `frozen` (locks gait & pose blend weights), `stunned`, `chilled` (scales gait speed), `burned`, active `struggle` thrashing, and `breakoutAge` shatter bursts.
+- **Hit Ragdoll & Recovery Tech**: `DollHitController` drives knockback tumbling, wall/ground bounces, and player-timed ground/air recovery back onto planted feet.
+- **Autonomous Floating Parry Shield**: Underdamped spring solver (`FloatingShieldController`) tracking deflect recoil, flash, shatter decay, and recharge progress.
+- **Scale-Aware Weapon Trails & Topology Validation**: `CompiledClip` validates positive finite durations, `orderedBones()` performs cached topological sorting (rejecting cycles/missing parents/duplicates), track keys pre-normalize duplicate timestamps without `0/0` `NaN`, and `WeaponTrail` interpolates `scaleX`/`scaleY` across subsamples.
+- **Pluggable Renderers via `ActorView`**: Phaser 3 (Canvas) works out of the box through `@dewlight/action-a/phaser`. Implement `ActorView` (create `RigPart` sprites, apply transforms in `submit`, draw overlays in `render`) to target PixiJS, raw Canvas 2D, or WebGL.
+
+---
+
+## Production Showcase
+
+ACTION-A powers **[Rogue Dewlight Gate](https://github.com/Kisara-Lab/rogue-dewlight-gate)** ([Play Live on GitHub Pages](https://kisara-lab.github.io/rogue-dewlight-gate/)), a 2D action roguelike featuring **261 procedural skeletal parts** (`222` combat + `39` civic town NPCs), multi-weapon Elven Legion formations, dual-slot Twin-Chant boss AI, Abyssal Outland demons, and a three-tier border town.
+
+---
 
 ## Development
 
-Requires Node 22.
+Requires **Node.js `>= 22`**.
 
 ```sh
-npm install
-npm run build # compiles all three packages to packages/*/dist
-npm test      # runs tests/*.test.ts against the TypeScript source
-npm run typecheck
+npm ci
 npm run format:check
+npm run typecheck
+npm run build         # compiles all three packages to packages/*/dist
+npm test              # runs tests/*.test.ts directly against TypeScript source
 ```
 
-```
+```text
 packages/
-  action-a/       animation engine
-    src/aegis/      floating parry shield spring solver
-    src/stages/     one file per pipeline stage
-    src/status/     status ailment, struggle & breakout solver
-    src/phaser/     Phaser 3 adapter
-  action-skill/   move and skill runtime
-  action-camera/  simulation-clock 2D camera
-tests/            engine-only tests, no game content
+├── action-a/         # layered procedural animation engine
+│   ├── src/aegis/      # floating parry shield spring solver
+│   ├── src/stages/     # one file per pipeline stage
+│   ├── src/status/     # status ailment, struggle & breakout solver
+│   ├── src/doll-hit/   # hit ragdoll simulation
+│   ├── src/support/    # terrain height, slope & ledge sampling
+│   └── src/phaser/     # Phaser 3 Canvas adapter
+├── action-skill/     # 1/120 s move & skill runtime
+└── action-camera/    # simulation-clock 2D side-scrolling camera
+tests/                # 29 engine-only unit tests (no game content)
+docs/media/           # visual showcase screenshots
 ```
 
-Inside this repository the packages resolve to their TypeScript source through
-the `source` export condition; published builds resolve to `dist`.
+Inside this workspace, packages resolve to TypeScript source via the `"source"` export condition; built consumers resolve to `dist/`.
+
+---
+
+## Status & Limits
+
+Pre-release (**`v0.2.0`**):
+
+- **Not published to npm yet.** Clone or vendor from this repository; package names and APIs may evolve before `1.0.0`.
+- `action-a` rigs currently assume **bipeds with two arms**. Other body plans are not supported yet.
+- The built-in renderer adapter targets **Phaser 3 (Canvas)**. Implement `ActorView` for other renderers.
 
 ## License
 
