@@ -2,7 +2,8 @@ import { phaseOf, traitsOf } from "../definition.ts";
 
 import { clamp, type Pose } from "../core.ts";
 import { ImpulseController } from "../impulse/controller.ts";
-import { IntentController } from "../intent/controller.ts";
+import { IntentController, type IntentInput } from "../intent/controller.ts";
+import type { RecoveryInput } from "../recovery/controller.ts";
 import type { ActorInput, ActorState } from "./state.ts";
 
 /** Stage 2: additive body expression on the composed local pose: airborne
@@ -14,8 +15,37 @@ export class BodyExpression {
   impulseEnabled = true;
   intentEnabled = true;
   private state: ActorState;
+  private readonly shoulderScratch = { x: 0, y: 0 };
+  private readonly clampBones: readonly [string, string, string];
+  private readonly intentInput: IntentInput = {
+    clock: 0,
+    x: 0,
+    y: 0,
+    facing: 1,
+    vx: 0,
+    action: "idle",
+    age: 0,
+    target: undefined,
+    lockedDirection: undefined,
+    suppressed: false,
+  };
+  private readonly recoveryInput: RecoveryInput = {
+    clock: 0,
+    grounded: true,
+    x: 0,
+    y: 0,
+    facing: 1,
+    action: "idle",
+    doll: undefined,
+    support: undefined,
+    shoulder: undefined,
+    reach: 0,
+    cancel: undefined,
+  };
   constructor(state: ActorState) {
     this.state = state;
+    const slots = state.rig.slots;
+    this.clampBones = [slots.hip, slots.chest, slots.head];
   }
   reset() {
     this.impulse.reset();
@@ -74,8 +104,8 @@ export class BodyExpression {
     } else if (rig.weaponStyle === "greatsword" && !reacting) {
       const phase =
         input.skillPose?.phase ??
-        (traits.phases ? phaseOf(traits.phases, input.age) : undefined);
-      if (phase === "windup") {
+        (traits.phases ? phaseOf(traits.phases, input.age) : traits.stage);
+      if (phase === "anticipation" || phase === "windup") {
         pose[slots.chest].rotation -= 0.12;
         pose[slots.head].rotation += 0.06;
       } else if (phase === "release") {
@@ -149,37 +179,48 @@ export class BodyExpression {
       if (ornament) ornament.rotation += impulse.ornament * ownership;
     }
     if (this.intentEnabled) {
-      const intent = this.intent.update(
-        {
-          ...input,
-          target: input.intentTarget,
-          suppressed:
-            !!input.doll?.active ||
-            input.skillPose?.phase === "release" ||
-            (!!traits.phases &&
-              phaseOf(traits.phases, input.age) === "release") ||
-            traits.layer === "reaction" ||
-            recovery.output.hand.weight > 0,
-        },
-        rig.motion.attention,
-      );
+      const ii = this.intentInput;
+      ii.clock = input.clock;
+      ii.x = input.x;
+      ii.y = input.y;
+      ii.facing = input.facing;
+      ii.vx = input.vx;
+      ii.action = input.action;
+      ii.age = input.age;
+      ii.target = input.intentTarget;
+      ii.lockedDirection = input.lockedDirection;
+      ii.suppressed =
+        !!input.doll?.active ||
+        input.skillPose?.phase === "release" ||
+        (!!traits.phases && phaseOf(traits.phases, input.age) === "release") ||
+        traits.layer === "reaction" ||
+        recovery.output.hand.weight > 0;
+      const intent = this.intent.update(ii, rig.motion.attention);
       pose[slots.head].rotation += intent.head;
       pose[slots.chest].rotation += intent.chest;
     }
     if (rig.armed && this.state.recoveryEnabled) {
       const shoulder = this.state.world[slots.back.upper];
       const back = rig.arms.back;
-      const crouch = recovery.update({
-        ...input,
-        shoulder: shoulder
-          ? {
-              x: input.x + shoulder.x * input.facing,
-              y: input.y + shoulder.y,
-            }
-          : undefined,
-        reach: back.upper + back.lower - 0.5,
-        cancel: traits.recoveryCancel,
-      });
+      const ri = this.recoveryInput;
+      ri.clock = input.clock;
+      ri.grounded = input.grounded;
+      ri.x = input.x;
+      ri.y = input.y;
+      ri.facing = input.facing;
+      ri.action = input.action;
+      ri.doll = input.doll;
+      ri.support = input.support;
+      if (shoulder) {
+        this.shoulderScratch.x = input.x + shoulder.x * input.facing;
+        this.shoulderScratch.y = input.y + shoulder.y;
+        ri.shoulder = this.shoulderScratch;
+      } else {
+        ri.shoulder = undefined;
+      }
+      ri.reach = back.upper + back.lower - 0.5;
+      ri.cancel = traits.recoveryCancel;
+      const crouch = recovery.update(ri);
       pose[slots.hip].y += crouch.crouch;
       pose[slots.chest].rotation -= crouch.crouch * 0.018;
       pose[slots.head].rotation += crouch.crouch * 0.012;
@@ -216,7 +257,7 @@ export class BodyExpression {
         st.strugglePull * 0.44 + st.breakoutBurst * 0.55;
     }
     // Body expression stays readable even with decorative motion disabled.
-    for (const b of [slots.hip, slots.chest, slots.head]) {
+    for (const b of this.clampBones) {
       pose[b].scaleX = clamp(pose[b].scaleX, 0.85, 1.15);
       pose[b].scaleY = clamp(pose[b].scaleY, 0.85, 1.15);
     }

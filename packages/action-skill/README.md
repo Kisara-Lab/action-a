@@ -10,7 +10,7 @@ The runtime decides _when_ things happen. Resources, collision and damage stay
 in your game: it tells you what a step costs, how far to move and which hit
 bands are open, and you apply them.
 
-Status: pre-release (`v0.2.0`), extracted from Dewlight Gate. The API may
+Status: pre-release (`v0.2.1`), extracted from Dewlight Gate. The API may
 change.
 
 ## Use

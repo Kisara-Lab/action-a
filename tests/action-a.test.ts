@@ -6,6 +6,7 @@ import {
   CompiledClip,
   DollHitController,
   FloatingShieldController,
+  PoseBuffer,
   RigPart,
   limbError,
   restPose,
@@ -783,4 +784,194 @@ test("sampleTrack and CompiledClip normalize unsorted and duplicate-time keys wi
   const hMid = sampleTrack(dupHermite, 0.5);
   assert.equal(h0, 12);
   assert.ok(Number.isFinite(hMid));
+});
+
+test("greatsword leans back on anticipation, stage anticipation, and legacy windup, and forward on release", () => {
+  const mk = () =>
+    makeSyntheticActor({
+      weaponStyle: "greatsword",
+      actions: {
+        slash: { layer: "combat", latched: true, phases: [0.06, 0.16] },
+        "stage-anticipation": { layer: "combat", stage: "anticipation" },
+        "stage-release": { layer: "combat", stage: "release" },
+      },
+    });
+
+  const idle = mk();
+  idle.actor.draw(baseInput({ clock: 0, action: "idle", age: 0 }));
+  const idleChest = idle.getState().world.torso.rotation;
+  const idleHead = idle.getState().world.head.rotation;
+
+  const ant = mk();
+  ant.actor.draw(baseInput({ clock: 0, action: "slash", age: 0.02 }));
+  assert.ok(
+    ant.getState().world.torso.rotation < idleChest - 0.08,
+    "greatsword anticipation via phases should lean chest back",
+  );
+  assert.ok(
+    ant.getState().world.head.rotation > idleHead - 0.1 &&
+      ant.getState().world.head.rotation > ant.getState().world.torso.rotation,
+    "greatsword anticipation should counter-rotate head forward relative to chest",
+  );
+
+  const stageAnt = mk();
+  stageAnt.actor.draw(
+    baseInput({ clock: 0, action: "stage-anticipation", age: 0.02 }),
+  );
+  assert.ok(
+    stageAnt.getState().world.torso.rotation < idleChest - 0.08,
+    "greatsword anticipation via traits.stage should lean chest back",
+  );
+
+  const legacyWindup = mk();
+  legacyWindup.actor.draw(
+    baseInput({
+      clock: 0,
+      action: "slash",
+      age: 0.1,
+      skillPose: { instance: 1, id: "heavy", phase: "windup", age: 0.1 },
+    }),
+  );
+  assert.ok(
+    legacyWindup.getState().world.torso.rotation < idleChest - 0.08,
+    "greatsword legacy skillPose.phase='windup' should stay supported",
+  );
+
+  const rel = mk();
+  rel.actor.draw(baseInput({ clock: 0, action: "slash", age: 0.1 }));
+  assert.ok(
+    rel.getState().world.torso.rotation > idleChest + 0.08,
+    "greatsword release should drive chest forward",
+  );
+});
+
+test("out-of-order chestBones collects full subtree via BFS and matches in-order lean and doll bend", () => {
+  const ordered = makeSyntheticActor();
+  const reversedBones = [...ordered.rig.bones].reverse();
+  const reversed = makeSyntheticActor({ bones: reversedBones });
+
+  const orderedSet = new Set(ordered.getState().chestBones);
+  const reversedSet = new Set(reversed.getState().chestBones);
+  assert.deepEqual(reversedSet, orderedSet);
+  for (const name of [
+    "torso",
+    "head",
+    "frontUpper",
+    "frontLower",
+    "blade",
+    "backUpper",
+    "backLower",
+    "backHand",
+  ]) {
+    assert.ok(
+      reversedSet.has(name),
+      `expected out-of-order chestBones to include "${name}"`,
+    );
+  }
+
+  // Grounded balance shift (chestLean) rotates torso subtree identically
+  for (let i = 0; i <= 10; i++) {
+    const inp = baseInput({
+      clock: i * 0.016,
+      x: 200 + i * 3,
+      vx: 180,
+      action: "walk",
+      age: i * 0.016,
+    });
+    ordered.actor.draw(inp);
+    reversed.actor.draw(inp);
+  }
+  for (const name of ["torso", "head", "frontUpper", "backUpper"]) {
+    assert.ok(
+      Math.abs(
+        ordered.getState().world[name].rotation -
+          reversed.getState().world[name].rotation,
+      ) < 1e-9,
+      `chestLean rotation mismatch on ${name}`,
+    );
+    assert.ok(
+      Math.abs(
+        ordered.getState().world[name].x - reversed.getState().world[name].x,
+      ) < 1e-9,
+      `chestLean x mismatch on ${name}`,
+    );
+  }
+
+  // Doll hit spine bend rotates descendants identically
+  const dollState = {
+    active: true,
+    kind: "heavy",
+    lie: true,
+    instance: "d1",
+    direction: 1,
+    age: 0.15,
+    phaseAge: 0.08,
+    phase: "air" as const,
+    angle: 0.8,
+    turnTotal: 0.8,
+    weight: 1,
+    bounces: 0,
+    recoverReady: false,
+    recovered: false,
+    spin: 6,
+    impactAt: 0,
+    impact: 0.8,
+    stay: false,
+  };
+  for (let i = 11; i <= 20; i++) {
+    const inp = baseInput({
+      clock: i * 0.016,
+      grounded: false,
+      doll: { ...dollState, age: 0.15 + (i - 11) * 0.016 },
+      dollFloor: 0,
+    });
+    ordered.actor.draw(inp);
+    reversed.actor.draw(inp);
+  }
+  assert.ok(
+    Math.abs(
+      ordered.getState().world.head.rotation -
+        reversed.getState().world.head.rotation,
+    ) < 1e-9,
+    "doll spine bend should match between ordered and out-of-order rigs",
+  );
+});
+
+test("ActionActor allocates zero PoseBuffers in steady state and Animator caches fresh clips via WeakMap", () => {
+  const { actor, rig } = makeSyntheticActor();
+  actor.draw(baseInput({ clock: 0, x: 200, vx: 120, action: "walk", age: 0 }));
+  const before = PoseBuffer.allocations;
+  for (let i = 1; i <= 100; i++) {
+    actor.draw(
+      baseInput({
+        clock: i * 0.016,
+        x: 200 + i * 2,
+        vx: 120,
+        action: i % 30 < 10 ? "slash" : "walk",
+        age: (i % 30) * 0.016,
+        instance: i % 30 < 10 ? `atk:${Math.floor(i / 30)}` : undefined,
+      }),
+    );
+  }
+  assert.equal(PoseBuffer.allocations, before);
+
+  const animator = new Animator(rig.bones);
+  for (let i = 0; i < 10; i++) {
+    const tempClip: Clip = {
+      name: `temp-${i}`,
+      duration: 0.5,
+      tracks: [
+        {
+          bone: "torso",
+          channel: "rotation",
+          keys: [
+            { time: 0, value: 0 },
+            { time: 0.5, value: 0.2 },
+          ],
+        },
+      ],
+    };
+    const res = animator.update(tempClip, 0.25, i * 0.05);
+    assert.ok(Number.isFinite(res.pose.torso.rotation));
+  }
 });

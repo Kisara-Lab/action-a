@@ -224,3 +224,69 @@ test("horizontal smoothing advances consistently across 10Hz and 60Hz updates", 
     `expected 10Hz (${lead10}) and 60Hz (${lead60}) look-ahead to match`,
   );
 });
+
+test("arena and encounter zoom converge to exact target zoom without double damping", () => {
+  const width = 1280;
+  const height = 720;
+  const baseZoom = 1;
+
+  // Arena transition from steady baseZoom = 1 (non-snap)
+  const arenaCam = new ActionCamera();
+  arenaCam.update(
+    makeTarget({ clock: 0, x: 1000 }),
+    width,
+    height,
+    baseZoom,
+    5000,
+    900,
+  );
+  const arena = { left: 200, right: 1800, floor: 500 };
+  const expectedArenaZoom = Math.min(
+    baseZoom,
+    width / (arena.right - arena.left + 240),
+  );
+  for (let i = 1; i <= 120; i++) {
+    arenaCam.update(
+      makeTarget({ clock: i / 60, x: 1000, arena }),
+      width,
+      height,
+      baseZoom,
+      5000,
+      900,
+    );
+  }
+  assert.ok(
+    Math.abs(arenaCam.zoom - expectedArenaZoom) < 0.001,
+    `expected arena zoom ${expectedArenaZoom}, got ${arenaCam.zoom}`,
+  );
+
+  // Encounter transition from steady baseZoom = 1 (non-snap)
+  const encCam = new ActionCamera();
+  encCam.update(
+    makeTarget({ clock: 0, x: 1000 }),
+    width,
+    height,
+    baseZoom,
+    5000,
+    900,
+  );
+  const encounter = { left: 300, right: 1700, floor: 500 };
+  const expectedEncZoom = Math.min(
+    baseZoom,
+    width / (encounter.right - encounter.left + 160),
+  );
+  for (let i = 1; i <= 120; i++) {
+    encCam.update(
+      makeTarget({ clock: i / 60, x: 1000, encounter }),
+      width,
+      height,
+      baseZoom,
+      5000,
+      900,
+    );
+  }
+  assert.ok(
+    Math.abs(encCam.zoom - expectedEncZoom) < 0.001,
+    `expected encounter zoom ${expectedEncZoom}, got ${encCam.zoom}`,
+  );
+});

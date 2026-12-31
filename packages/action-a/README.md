@@ -9,7 +9,7 @@ shield, body impulses, attention, a hit ragdoll and the get-up after it.
 The core has no dependencies and no renderer. `@kisara-lab/action-a/phaser`
 draws it in a Phaser 3 scene (Canvas renderer).
 
-Status: pre-release (`v0.2.0`), extracted from Dewlight Gate. The API may
+Status: pre-release (`v0.2.1`), extracted from Dewlight Gate. The API may
 change.
 
 ## Use
@@ -58,6 +58,17 @@ actor.draw({
 floatingShield → view → trail`, one file per stage in `src/stages`.
 
 The rig is a biped with two arms. Other body plans are not supported yet.
+
+## What's new in `0.2.1`
+
+- **Greatsword anticipation fix** — `BodyExpression` now checks
+  `phase === "anticipation" || phase === "windup"` and falls back to
+  `traits.stage`, matching `phaseOf()` and `SkillPhase`.
+- **Out-of-order `chestBones` BFS** — `ActorState` collects the full chest
+  descendant subtree regardless of bone ordering in `rig.bones`.
+- **Hot-path allocations & clip cache** — switched `Animator` clip cache to
+  `WeakMap`, removed `Object.values` and per-frame input/array spreads across
+  `core`, `compose`, `express`, `legs`, `doll`, `support`, and `actor`.
 
 ## What's new in `0.2.0`
 

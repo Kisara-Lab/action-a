@@ -4,6 +4,34 @@ import { clamp } from "../core.ts";
 import type { SupportInput } from "../support/controller.ts";
 import type { ActorInput, ActorState } from "./state.ts";
 
+function fillSupportInput(
+  out: SupportInput,
+  value: ActorInput,
+  state: ActorState,
+): SupportInput {
+  out.skillPose = value.skillPose;
+  out.x = value.x;
+  out.y = value.y;
+  out.clock = value.clock;
+  out.vx = value.vx;
+  out.vy = value.vy;
+  out.facing = value.facing;
+  out.grounded = value.grounded;
+  out.action = value.action;
+  out.support = value.support;
+  out.doll = value.doll;
+  out.enabled = state.supportEnabled && state.contactEnabled;
+  out.gait = state.gait;
+  out.turnAt = state.turnAt;
+  out.root = state.world[state.rig.slots.root];
+  out.feet = state.feet;
+  out.combatWeight = state.rig.combat?.motion(state.lastCombat ?? "idle")
+    ? state.layers.combat.weight
+    : 0;
+  out.combatAge = state.layers.combat.age;
+  return out;
+}
+
 /** Stage 3: plant the feet. The support controller picks the foot targets and
  *  the balance shift; the body follows, then each leg is solved to its target
  *  and the leg sprites are placed. */
@@ -12,27 +40,17 @@ export function solveLegs(
   input: ActorInput,
   previous: ActorInput | null,
 ) {
-  const { rig, world, parts, contacts, layers } = state;
+  const { rig, world, parts, contacts } = state;
   const slots = rig.slots;
-  const makeInput = (value: ActorInput): SupportInput => ({
-    ...value,
-    root: world[slots.root],
-    enabled: state.supportEnabled && state.contactEnabled,
-    gait: state.gait,
-    turnAt: state.turnAt,
-    feet: state.feet,
-    combatWeight: rig.combat?.motion(state.lastCombat ?? "idle")
-      ? layers.combat.weight
-      : 0,
-    combatAge: layers.combat.age,
-  });
-  const result = state.support.update(
-    makeInput(input),
-    previous ? makeInput(previous) : null,
-    rig,
-  );
+  const cur = fillSupportInput(state.supportInputScratch, input, state);
+  const prev = previous
+    ? fillSupportInput(state.prevSupportInputScratch, previous, state)
+    : null;
+  const result = state.support.update(cur, prev, rig);
   state.surfaceSlope = result.surfaceSlope;
-  state.edgeBalance = { ...result.edgeBalance };
+  state.edgeBalance.active = result.edgeBalance.active;
+  state.edgeBalance.side = result.edgeBalance.side;
+  state.edgeBalance.ratio = result.edgeBalance.ratio;
   const { targets, mobile } = result;
   if (!input.grounded && input.wallContact && !input.doll?.active) {
     const wallLocalX = clamp(
@@ -51,21 +69,20 @@ export function solveLegs(
     targets[outerIdx].stance = false;
   }
   const balanceX = result.balanceX;
-  state.motes.push(...result.events);
-  state.feet = [];
-  state.knees = [];
-  state.hips = [];
+  for (let i = 0; i < result.events.length; i++)
+    state.motes.push(result.events[i]);
   state.support.constrainBody(world[slots.hip].x, world[slots.hip].y, rig);
   rotateAbout(
-    state.chestBones.map((name) => world[name]),
+    state.fillChestWorld(),
     world[slots.chest].x,
     world[slots.chest].y,
     result.chestLean,
   );
   const pelvis = result.pelvisY;
   // Translate the complete hip subtree together, never an isolated IK origin.
-  for (const [name, t] of Object.entries(world))
-    if (name !== slots.root) {
+  for (const bone of rig.bones)
+    if (bone.name !== slots.root) {
+      const t = world[bone.name];
       t.x += balanceX;
       t.y += pelvis;
     }
@@ -115,9 +132,18 @@ export function solveLegs(
       ky = solved.jointY,
       fx = solved.x,
       fy = solved.y;
-    state.hips.push({ x: hx, y: hy });
-    state.knees.push({ x: kx, y: ky });
-    state.feet.push({ x: fx, y: fy });
+    if (state.hips.length > i) {
+      state.hips[i].x = hx;
+      state.hips[i].y = hy;
+    } else state.hips.push({ x: hx, y: hy });
+    if (state.knees.length > i) {
+      state.knees[i].x = kx;
+      state.knees[i].y = ky;
+    } else state.knees.push({ x: kx, y: ky });
+    if (state.feet.length > i) {
+      state.feet[i].x = fx;
+      state.feet[i].y = fy;
+    } else state.feet.push({ x: fx, y: fy });
     segment(`thigh${i}`, hx, hy, kx, ky);
     segment(`shin${i}`, kx, ky, fx, fy);
     parts.get(`knee${i}`)!.setPosition(kx, ky).setAlpha(alpha);

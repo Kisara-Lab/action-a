@@ -10,8 +10,9 @@
     "build": "npm run build -w packages/action-a && npm run build -w packages/action-skill && npm run build -w packages/action-camera",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --conditions=source --experimental-strip-types --test tests/*.test.ts",
-    "format": "prettier --write packages tests README.md",
-    "format:check": "prettier --check packages tests README.md"
+    "test:dist": "node --experimental-strip-types --test tests/*.test.ts",
+    "format": "prettier --write packages tests README.md README.zh-CN.md",
+    "format:check": "prettier --check packages tests README.md README.zh-CN.md"
   },
   "devDependencies": {
     "phaser": "^3.90.0",

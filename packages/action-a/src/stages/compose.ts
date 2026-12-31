@@ -174,7 +174,8 @@ export class PoseComposer {
       poseClock,
     );
     layers.locomotion.weight = 1;
-    this.events = [...base.events];
+    this.events.length = 0;
+    for (const e of base.events) this.events.push(e);
     const pose = this.composed.copy(base.pose);
     if (!layers.locomotion.enabled) this.composed.rest();
     const speedTarget = input.grounded

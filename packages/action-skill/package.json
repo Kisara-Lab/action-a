@@ -1,6 +1,6 @@
 {
   "name": "@kisara-lab/action-skill",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Frame-rate independent skill and move simulation: phases, hit windows, cooldowns, buffering.",
   "license": "MIT",
   "type": "module",

@@ -1,6 +1,6 @@
 {
   "name": "@kisara-lab/action-camera",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Simulation-clock 2D side-scrolling action camera with turn-hysteresis look-ahead, vertical deadzone anchoring, arena framing, and reduced-motion support.",
   "license": "MIT",
   "type": "module",

@@ -171,9 +171,15 @@ export class ActionActor<V extends ActorView = ActorView> {
             time: input.clock,
             kind: event,
           });
-      state.motes = state.motes
-        .filter((p) => input.clock - p.time < 0.35)
-        .slice(-10);
+      if (state.motes.length) {
+        let write = 0;
+        for (let i = 0; i < state.motes.length; i++) {
+          const p = state.motes[i];
+          if (input.clock - p.time < 0.35) state.motes[write++] = p;
+        }
+        state.motes.length = write;
+        if (write > 10) state.motes.splice(0, write - 10);
+      }
     }
     this.view.render(
       this.weaponHidden ? { ...input, weaponGlow: 0 } : input,

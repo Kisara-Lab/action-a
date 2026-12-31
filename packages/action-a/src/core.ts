@@ -365,7 +365,7 @@ export class Animator {
   private readonly velocity: PoseBuffer;
   readonly bones: Bone[];
   pose: Pose;
-  private cache = new Map<Clip, CompiledClip>();
+  private cache = new WeakMap<Clip, CompiledClip>();
   private clip: Clip | null = null;
   private instance: string | number | undefined;
   private cursor = -1e-8;
@@ -460,7 +460,12 @@ export class Animator {
         }
     const elapsed = Math.max(0, clock - this.changedAt),
       dt = clock - this.lastClock;
-    const duration = Math.max(...Object.values(this.activeProfile));
+    const duration = Math.max(
+      this.activeProfile.translation,
+      this.activeProfile.rotation,
+      this.activeProfile.scale,
+      this.activeProfile.alpha,
+    );
     this.blendWeight =
       !this.clip || duration <= 0 ? 1 : smooth(elapsed / duration);
     for (const b of this.bones)
