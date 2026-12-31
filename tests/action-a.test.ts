@@ -596,3 +596,73 @@ test("weapon styles drive greatsword two-hand IK, bow aim, shield guard recoil, 
   assert.ok(Number.isFinite(sbBack.x + sbBack.y));
   assert.ok(sbBack.x > 0, "expected spellblade offhand cast to reach forward");
 });
+
+test("scaling applies consistently to toWorld and weaponTip without double-scaling", () => {
+  const unscaled = makeSyntheticActor();
+  unscaled.actor.draw(baseInput({ clock: 0.05, scaleX: 1, scaleY: 1 }));
+  const tip1 = unscaled.actor.weaponTip();
+  const base1 = unscaled
+    .getState()
+    .toWorld(unscaled.getState().world[unscaled.rig.slots.front.end]);
+
+  const scaled = makeSyntheticActor();
+  scaled.actor.draw(baseInput({ clock: 0.05, scaleX: 1.5, scaleY: 0.75 }));
+  const tip2 = scaled.actor.weaponTip();
+  const base2 = scaled
+    .getState()
+    .toWorld(scaled.getState().world[scaled.rig.slots.front.end]);
+
+  assert.ok(Math.abs(tip2.x - 200 - (tip1.x - 200) * 1.5) < 1e-6);
+  assert.ok(Math.abs(tip2.y - 400 - (tip1.y - 400) * 0.75) < 1e-6);
+  assert.ok(Math.abs(base2.x - 200 - (base1.x - 200) * 1.5) < 1e-6);
+  assert.ok(Math.abs(base2.y - 400 - (base1.y - 400) * 0.75) < 1e-6);
+});
+
+test("frozen status locks combat layer blend weight during exit decay", () => {
+  const { actor, getState } = makeSyntheticActor();
+  actor.draw(
+    baseInput({ clock: 0.05, action: "slash", age: 0.05, instance: "s1" }),
+  );
+  actor.draw(baseInput({ clock: 0.08, action: "idle", age: 0 }));
+  const midExitWeight = getState().layers.combat.weight;
+  assert.ok(midExitWeight > 0 && midExitWeight < 1);
+
+  for (let i = 1; i <= 6; i++) {
+    actor.draw(
+      baseInput({
+        clock: 0.08 + i * 0.05,
+        action: "idle",
+        age: 0,
+        status: { kind: "frozen", intensity: 1, remaining: 2 },
+      }),
+    );
+    assert.equal(getState().layers.combat.weight, midExitWeight);
+  }
+});
+
+test("slope-only surface sampling anchors to surface.y instead of rootY", () => {
+  const { actor } = makeSyntheticActor();
+  for (let i = 1; i <= 8; i++) {
+    actor.draw(
+      baseInput({
+        x: 200,
+        y: 400,
+        clock: i * 0.05,
+        support: {
+          id: "slope-offset",
+          x: 200,
+          y: 392,
+          left: 80,
+          right: 320,
+          slope: -0.25,
+        },
+      }),
+    );
+  }
+  const offsetFeet = actor.snapshot().feet;
+  const avgOffsetY = (offsetFeet[0].y + offsetFeet[1].y) * 0.5;
+  assert.ok(
+    avgOffsetY < 396,
+    `expected feet anchored near surface.y=392, got avgY=${avgOffsetY}`,
+  );
+});

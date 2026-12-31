@@ -261,12 +261,7 @@ export class ActionActor<V extends ActorView = ActorView> {
   }
   /** World-space position of the solved weapon tip from the last frame. */
   weaponTip(): { x: number; y: number } {
-    const last = this.state.last;
-    if (!last) return { x: this.blade.tip.x, y: this.blade.tip.y };
-    return {
-      x: last.x + (this.blade.tip.x - last.x) * (last.scaleX ?? 1),
-      y: last.y + (this.blade.tip.y - last.y) * (last.scaleY ?? 1),
-    };
+    return { x: this.blade.tip.x, y: this.blade.tip.y };
   }
   /** Read-only diagnostics for the preview tool. */
   snapshot() {

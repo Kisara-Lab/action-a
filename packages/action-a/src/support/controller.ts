@@ -75,7 +75,7 @@ function sampleSurfaceHeight(
   const groundY = surface.heightAt
     ? surface.heightAt(worldX)
     : surface.slope
-      ? rootY + (worldX - surface.x) * Math.tan(surface.slope)
+      ? surface.y + (worldX - surface.x) * Math.tan(surface.slope)
       : surface.y;
   const deltaY = clamp(groundY - rootY, -maxStep, maxStep);
   const slope = surface.heightAt

@@ -190,3 +190,37 @@ test("arena/encounter zoom, bounds clamping, lookUp/lookDown, and focusOn pull",
   assert.ok(cam.x > restX);
   assert.ok(cam.zoom < 1);
 });
+
+test("horizontal smoothing advances consistently across 10Hz and 60Hz updates", () => {
+  const runAt = (hz: number) => {
+    const cam = new ActionCamera();
+    cam.update(
+      makeTarget({ clock: 0, x: 1000, vx: 0 }),
+      1280,
+      720,
+      1,
+      5000,
+      900,
+    );
+    const total = 1.0;
+    const steps = Math.round(total * hz);
+    for (let i = 1; i <= steps; i++) {
+      const t = i / hz;
+      cam.update(
+        makeTarget({ clock: t, x: 1000, vx: 200 }),
+        1280,
+        720,
+        1,
+        5000,
+        900,
+      );
+    }
+    return cam.x - (1000 - 640);
+  };
+  const lead10 = runAt(10);
+  const lead60 = runAt(60);
+  assert.ok(
+    Math.abs(lead10 - lead60) < 1.5,
+    `expected 10Hz (${lead10}) and 60Hz (${lead60}) look-ahead to match`,
+  );
+});

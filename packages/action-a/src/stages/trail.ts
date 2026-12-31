@@ -124,21 +124,25 @@ export class WeaponTrail {
           previous && sameAttack
             ? previous.y + (input.y - previous.y) * u
             : input.y;
-        sample.base.x = x + arm.x * input.facing;
-        sample.base.y = y + arm.y;
+        const sxScale = input.scaleX ?? 1;
+        const syScale = input.scaleY ?? 1;
+        sample.base.x = x + arm.x * input.facing * sxScale;
+        sample.base.y = y + arm.y * syScale;
         sample.tip.x =
           sample.base.x +
           (isBow
             ? Math.cos(this.target.rotation)
             : Math.sin(this.target.rotation)) *
             bladeLength *
-            input.facing;
+            input.facing *
+            sxScale;
         sample.tip.y =
           sample.base.y +
           (isBow
             ? Math.sin(this.target.rotation)
             : -Math.cos(this.target.rotation)) *
-            bladeLength;
+            bladeLength *
+            syScale;
         // The current endpoint is always the actual final rendered weapon.
         if (Math.abs(age - input.age) < 1e-6) {
           sample.base.x = this.base.x;

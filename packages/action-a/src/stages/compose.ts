@@ -60,7 +60,10 @@ export class PoseComposer {
         input.instance,
       );
       events.push(...result.events);
-      combat.weight = Math.min(1, combat.weight + (previous ? dt / 0.025 : 1));
+      combat.weight = Math.min(
+        1,
+        combat.weight + (previous ? poseDt / 0.025 : 1),
+      );
     } else if (combat.weight > 0 && !reacting) {
       // The inactive combat player finishes recovery independently of the base gait.
       const action =
@@ -74,7 +77,7 @@ export class PoseComposer {
           poseClock,
           this.state.combatInstance,
         );
-      combat.weight = Math.max(0, combat.weight - dt / 0.1);
+      combat.weight = Math.max(0, combat.weight - poseDt / 0.1);
     }
     if (fighting) {
       this.state.lastCombat = input.action;
@@ -84,23 +87,23 @@ export class PoseComposer {
       combat.weight = 0;
       const result = reaction.evaluate(
         rig.clip(input.action),
-        input.age,
-        input.clock,
+        poseAge,
+        poseClock,
         input.instance,
       );
       events.push(...result.events);
       reaction.weight = Math.min(
         1,
-        reaction.weight + (previous ? dt / 0.015 : 1),
+        reaction.weight + (previous ? poseDt / 0.015 : 1),
       );
       this.state.lastReaction = input.action;
     } else if (reaction.weight > 0) {
       reaction.evaluate(
         rig.clip(this.state.lastReaction),
-        reaction.age + dt,
-        input.clock,
+        reaction.age + poseDt,
+        poseClock,
       );
-      reaction.weight = Math.max(0, reaction.weight - dt / 0.12);
+      reaction.weight = Math.max(0, reaction.weight - poseDt / 0.12);
     }
     const lastCombat = this.state.lastCombat;
     const maskedCombat =

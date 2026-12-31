@@ -203,7 +203,10 @@ export class ActorState {
   /** Actor-local point to scene coordinates, using the last drawn frame. */
   toWorld(p: Point): Point {
     const a = this.last!;
-    return { x: a.x + p.x * a.facing, y: a.y + p.y };
+    return {
+      x: a.x + p.x * a.facing * (a.scaleX ?? 1),
+      y: a.y + p.y * (a.scaleY ?? 1),
+    };
   }
   reset() {
     this.contact.reset();
