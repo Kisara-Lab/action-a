@@ -160,6 +160,17 @@ export interface RigDefinition {
   slots: RigSlots;
   /** Grip to tip along the weapon bone, in rig units. */
   bladeLength: number;
+  /** Weapon geometry & overlay style (defaults to "blade"). */
+  weaponStyle?:
+    "blade" | "bow" | "staff" | "greatsword" | "shield" | "spellblade";
+  /** Half-span from grip to upper/lower bowstring tips when weaponStyle === "bow". */
+  bowSpan?: number;
+  /** Whether the off-hand grips the weapon pommel (e.g. greatsword). */
+  twoHanded?: boolean;
+  /** Offset along the grip's pommel axis in rig units for two-handed back-arm IK. */
+  pommelOffset?: number;
+  /** Optional shield grip center offset in front-hand local space. */
+  shieldCenter?: { x: number; y: number };
   /** Rigid arm segment lengths, read from the bone rest offsets. */
   arms: { front: ArmLengths; back: ArmLengths };
   /** Leg sprites: segment width, joint diameters and the foot. */
@@ -171,6 +182,10 @@ export interface RigDefinition {
     ankle: number;
     footWidth: number;
     footHeight: number;
+    legFrame?: string;
+    shinFrame?: string;
+    jointFrame?: string;
+    bootFrame?: string;
   };
   /** Half-size of the square that always contains the drawn rig. */
   extent: number;

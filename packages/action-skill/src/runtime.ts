@@ -19,6 +19,9 @@ export class SkillRuntime<Id extends string = string> {
   private serial = 0;
   private queued: { skill: Id; remaining: number } | null = null;
   private targets = new Set<string>();
+  /** Seconds since each skill last started, and whether its follow-up was
+   *  used. */
+  private openers = new Map<string, { elapsed: number; used: boolean }>();
   /** Seconds a press is remembered while its skill cannot start yet. */
   readonly buffer: number;
   constructor(
@@ -45,6 +48,11 @@ export class SkillRuntime<Id extends string = string> {
   reason(skill: Id, input: SkillInput): SkillBlock | null {
     const d = this.skills[skill];
     if (input.blocked) return "blocked";
+    if (d.follows) {
+      const opener = this.openers.get(d.follows.skill);
+      if (!opener || opener.used || opener.elapsed > d.follows.window)
+        return "no-opener";
+    }
     if (d.airOnly && input.grounded) return "air-only";
     if (this.spent.has(skill)) return "once-per-air";
     if (this.cooldowns[skill] > EPS) return "cooldown";
@@ -84,14 +92,24 @@ export class SkillRuntime<Id extends string = string> {
   clearBuffer() {
     this.queued = null;
   }
+  /** Restore one-per-air skill charges mid-air (e.g. on an aerial pogo bounce). */
+  restoreAir(skill?: Id) {
+    if (skill !== undefined) this.spent.delete(skill);
+    else this.spent.clear();
+  }
   /** Whether `skill` could start now as far as the active skill is
    *  concerned: nothing is active, it is recovering, or a landed hit lets
    *  `skill` cancel it. Cost and cooldown are `reason`'s business. */
   canStart(skill: Id): boolean {
+    const a = this.active;
+    if (!a || a.phase === "recovery" || this.hitCancels(skill, true))
+      return true;
+    // A second stage may cut into the move it follows.
+    const follows = this.skills[skill].follows;
     return (
-      !this.active ||
-      this.active.phase === "recovery" ||
-      this.hitCancels(skill, true)
+      !!follows &&
+      follows.skill === a.skill &&
+      a.age >= (follows.after ?? this.skills[a.skill].release) - EPS
     );
   }
   /** Whether another action of the game (by name) may start now. */
@@ -112,6 +130,7 @@ export class SkillRuntime<Id extends string = string> {
   reset() {
     this.cancel();
     this.spent.clear();
+    this.openers.clear();
     for (const id of this.ids) this.cooldowns[id] = 0;
   }
   /** True the first time a hit section reaches a target. */
@@ -146,6 +165,7 @@ export class SkillRuntime<Id extends string = string> {
       cost: 0,
       dx: 0,
       launch: null,
+      blink: null,
       gravity: 1,
       events: [],
       hits: [],
@@ -158,6 +178,7 @@ export class SkillRuntime<Id extends string = string> {
       left -= step;
       for (const id of this.ids)
         this.cooldowns[id] = Math.max(0, this.cooldowns[id] - step);
+      for (const opener of this.openers.values()) opener.elapsed += step;
       if (input.grounded)
         for (const id of this.spent)
           if (this.active?.skill !== id) this.spent.delete(id);
@@ -187,6 +208,8 @@ export class SkillRuntime<Id extends string = string> {
             confirmed: false,
           };
           this.cooldowns[id] = d.cooldown;
+          if (d.follows) this.openers.get(d.follows.skill)!.used = true;
+          else this.openers.set(id, { elapsed: 0, used: false });
           if (d.oncePerAir) this.spent.add(id);
           out.cost += d.cost;
           out.events.push({
@@ -245,6 +268,8 @@ export class SkillRuntime<Id extends string = string> {
         out.dx += (a.facing * m.distance * portion) / (m.end - m.start);
       }
       if (d.launch && crossed(d.launch.at)) out.launch = d.launch.speed;
+      if (d.blink && crossed(d.blink.at))
+        out.blink = { dx: a.facing * d.blink.dx, dy: d.blink.dy };
       if (d.gravity && before < d.gravity.end) {
         const portion = Math.max(0, Math.min(a.age, d.gravity.end) - before);
         out.gravity -= ((1 - d.gravity.scale) * portion) / Math.min(dt, 10);

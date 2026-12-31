@@ -6,6 +6,43 @@ import type { ActorInput, ActorState } from "./state.ts";
 export function braceHand(state: ActorState, input: ActorInput) {
   const { rig, world } = state;
   const slots = rig.slots;
+  if (
+    state.contactEnabled &&
+    !input.grounded &&
+    input.wallContact &&
+    !input.doll?.active
+  ) {
+    const arm = world[slots.back.upper],
+      fore = world[slots.back.lower],
+      hand = world[slots.back.end];
+    const lengths = rig.arms.back;
+    const reach = lengths.upper + lengths.lower - 0.5;
+    const wallLocalX = (input.wallContact.x - input.x) * input.facing;
+    const dx = Math.max(-reach, Math.min(reach, wallLocalX - arm.x));
+    const solved = state.contact.solve(
+      {
+        id: "wall-brace",
+        kind: "brace",
+        anchorX: arm.x,
+        anchorY: arm.y,
+        x: arm.x + dx,
+        y: arm.y - 5,
+        upper: lengths.upper,
+        lower: lengths.lower,
+        bend: -1,
+        weight: 1,
+        valid: true,
+      },
+      0,
+    );
+    aimBone(arm, arm.x, arm.y, solved.jointX, solved.jointY);
+    aimBone(fore, solved.jointX, solved.jointY, solved.x, solved.y);
+    Object.assign(world[slots.back.shoulder], arm);
+    Object.assign(world[slots.back.elbow], fore);
+    hand.x = solved.x;
+    hand.y = solved.y;
+    return;
+  }
   const target = state.recovery.output.hand;
   if (
     !state.recoveryEnabled ||

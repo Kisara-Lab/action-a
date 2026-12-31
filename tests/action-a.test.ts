@@ -1,11 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  ActionActor,
   DollHitController,
+  FloatingShieldController,
+  RigPart,
   limbError,
   sampleTrack,
   solveLimb,
+  type ActorInput,
+  type ActorState,
+  type ActorView,
+  type Clip,
   type DollHitProfile,
+  type RigDefinition,
   type Track,
 } from "@dewlight/action-a";
 
@@ -123,5 +131,538 @@ test("a hit ragdoll runs its phases, gets up by itself, and can stay down", () =
         instance: "c",
       }),
     RangeError,
+  );
+});
+
+/** Build a synthetic biped rig with custom bone names (never "weapon"). */
+function makeSyntheticActor(overrides: Partial<RigDefinition> = {}) {
+  const clip = (name: string): Clip => ({
+    name,
+    duration: 0.6,
+    loop: true,
+    tracks: [],
+  });
+  const base: RigDefinition = {
+    kind: "synthetic",
+    bones: [
+      { name: "root", rest: {} },
+      { name: "hip", parent: "root", rest: { y: -28 } },
+      { name: "torso", parent: "hip", rest: { y: -14 } },
+      { name: "head", parent: "torso", rest: { y: -22 } },
+      { name: "frontUpper", parent: "torso", rest: { x: 4, y: -12 } },
+      { name: "frontLower", parent: "frontUpper", rest: { y: 16 } },
+      { name: "blade", parent: "frontLower", rest: { y: 14, rotation: 0.25 } },
+      { name: "frontShoulder", parent: "torso", rest: { x: 4, y: -12 } },
+      { name: "frontElbow", parent: "frontShoulder", rest: { y: 16 } },
+      { name: "backUpper", parent: "torso", rest: { x: -4, y: -12 } },
+      { name: "backLower", parent: "backUpper", rest: { y: 16 } },
+      { name: "backHand", parent: "backLower", rest: { y: 14 } },
+      { name: "backShoulder", parent: "torso", rest: { x: -4, y: -12 } },
+      { name: "backElbow", parent: "backShoulder", rest: { y: 16 } },
+    ],
+    skin: [
+      { bone: "torso", texture: "torso", width: 20, height: 28 },
+      { bone: "head", texture: "head", width: 16, height: 16 },
+      { bone: "frontUpper", texture: "arm", width: 8, height: 16 },
+      { bone: "frontLower", texture: "fore", width: 8, height: 14 },
+      { bone: "blade", texture: "blade", width: 8, height: 48 },
+      { bone: "backUpper", texture: "arm", width: 8, height: 16 },
+      { bone: "backLower", texture: "fore", width: 8, height: 14 },
+      { bone: "backHand", texture: "hand", width: 8, height: 8 },
+    ],
+    slots: {
+      root: "root",
+      hip: "hip",
+      chest: "torso",
+      head: "head",
+      front: {
+        upper: "frontUpper",
+        lower: "frontLower",
+        end: "blade",
+        shoulder: "frontShoulder",
+        elbow: "frontElbow",
+      },
+      back: {
+        upper: "backUpper",
+        lower: "backLower",
+        end: "backHand",
+        shoulder: "backShoulder",
+        elbow: "backElbow",
+      },
+      upperBody: new Set(["torso", "frontUpper", "frontLower", "blade"]),
+      core: new Set(["hip", "torso", "head"]),
+      soft: new Set(),
+    },
+    actions: {
+      slash: { layer: "combat", latched: true, phases: [0.06, 0.16] },
+      "wall-slide": { unplanted: true, gaitFrozen: true },
+    },
+    clip,
+    support: {
+      enabled: true,
+      shift: 6,
+      response: 10,
+      counterLean: 0.012,
+      lift: 8,
+    },
+    bob: 1.5,
+    sway: 0.06,
+    lean: 0.18,
+    knees: [1, 1],
+    leg: 18,
+    footSpan: 11,
+    stride: 46,
+    stance: 10,
+    bladeLength: 42,
+    arms: {
+      front: { upper: 16, lower: 14 },
+      back: { upper: 16, lower: 14 },
+    },
+    legSkin: {
+      width: 8,
+      shin: 8,
+      knee: 6,
+      ankle: 5,
+      footWidth: 14,
+      footHeight: 8,
+    },
+    extent: 120,
+    flying: false,
+    armed: true,
+    doll: {
+      stiffness: 18,
+      damping: 6,
+      gravity: 900,
+      cone: 1.2,
+      headLag: 0.06,
+      headLimit: 0.5,
+      spine: 0.05,
+      spineLimit: 0.5,
+      curl: 0.25,
+      jolt: 0.12,
+    },
+    motion: {
+      trustVelocity: true,
+      runSpeed: 240,
+      swaySpeed: 6,
+      swayAmount: 0.08,
+      landDip: 5,
+      capeRate: 10,
+      ornamentRate: 10,
+      shadowWidth: 32,
+      impulseGain: 1,
+      combatEnvelope: 0.3,
+      startPush: 0.1,
+      landSquash: 0.14,
+      attention: [24, 10],
+    },
+    ...overrides,
+  };
+  let stateRef!: ActorState;
+  let destroyed = false;
+  const actor = new ActionActor(base, (state) => {
+    stateRef = state;
+    for (const s of base.skin)
+      state.parts.set(s.bone, new RigPart({ cutWidth: 16, cutHeight: 16 }));
+    for (let i = 0; i < 2; i++) {
+      for (const prefix of ["thigh", "shin", "knee", "ankle", "foot"])
+        state.parts.set(
+          `${prefix}${i}`,
+          new RigPart({ cutWidth: 16, cutHeight: 16 }),
+        );
+    }
+    const view: ActorView = {
+      showBones: false,
+      reset() {},
+      setVisible() {},
+      submit() {},
+      render() {},
+      destroy() {
+        destroyed = true;
+      },
+    };
+    return view;
+  });
+  return {
+    actor,
+    rig: base,
+    getState: () => stateRef,
+    isDestroyed: () => destroyed,
+  };
+}
+
+function baseInput(overrides: Partial<ActorInput> = {}): ActorInput {
+  return {
+    x: 200,
+    y: 400,
+    clock: 0,
+    facing: 1,
+    action: "idle",
+    age: 0,
+    vx: 0,
+    vy: 0,
+    grounded: true,
+    support: {
+      id: "flat-0",
+      x: 200,
+      left: 80,
+      right: 320,
+      y: 400,
+    },
+    ...overrides,
+  };
+}
+
+test("complex terrain adapts steps, slopes, ledge balance, and wall-slide bracing", () => {
+  const { actor, rig, getState } = makeSyntheticActor();
+  for (let i = 1; i <= 5; i++) {
+    actor.draw(baseInput({ clock: i * 0.05 }));
+  }
+  const flatChestRot = actor.snapshot().bones[rig.slots.chest].rotation;
+  const flatFeet = actor.snapshot().feet;
+  assert.ok(Math.abs(flatFeet[0].y - flatFeet[1].y) < 1.5);
+
+  // Steps: ground jumps -14px at x >= 200
+  const stepSurface = (wx: number) => (wx >= 200 ? 386 : 400);
+  for (let i = 6; i <= 14; i++) {
+    actor.draw(
+      baseInput({
+        y: 393,
+        clock: i * 0.05,
+        support: {
+          id: "step-1",
+          x: 200,
+          left: 80,
+          right: 320,
+          y: 393,
+          heightAt: stepSurface,
+        },
+      }),
+    );
+  }
+  const stepFeet = actor.snapshot().feet;
+  assert.ok(
+    Math.abs(stepFeet[0].y - stepFeet[1].y) >= 8,
+    `expected asymmetric step foot Y, got ${stepFeet[0].y} vs ${stepFeet[1].y}`,
+  );
+
+  // Slope: rotates boots and adjusts chest angle
+  const slopeSurface = (wx: number) => 400 + (wx - 200) * -0.34;
+  for (let i = 15; i <= 24; i++) {
+    actor.draw(
+      baseInput({
+        clock: i * 0.05,
+        support: {
+          id: "slope-1",
+          x: 200,
+          left: 80,
+          right: 340,
+          y: 400,
+          slope: -0.34,
+          heightAt: slopeSurface,
+        },
+      }),
+    );
+  }
+  const slopeState = getState();
+  assert.ok(Math.abs(slopeState.surfaceSlope - -0.34) < 0.05);
+  assert.ok(Math.abs(slopeState.parts.get("foot0")!.rotation) > 0.12);
+  assert.notEqual(
+    actor.snapshot().bones[rig.slots.chest].rotation,
+    flatChestRot,
+  );
+
+  // Ledge edge balance: activates single-leg balance near precipice
+  for (let i = 25; i <= 34; i++) {
+    actor.draw(
+      baseInput({
+        x: 204,
+        clock: i * 0.05,
+        support: {
+          id: "edge-1",
+          x: 134,
+          left: 60,
+          right: 208,
+          y: 400,
+        },
+      }),
+    );
+  }
+  const edgeState = getState();
+  const edgeFeet = actor.snapshot().feet;
+  assert.equal(edgeState.edgeBalance.active, true);
+  assert.equal(edgeState.edgeBalance.side, 1);
+  assert.ok(edgeFeet[1].y > edgeFeet[0].y + 2);
+
+  // Wall slide: braces back hand against wall plane
+  for (let i = 35; i <= 42; i++) {
+    actor.draw(
+      baseInput({
+        x: 200,
+        y: 260,
+        vy: 135,
+        clock: i * 0.05,
+        action: "wall-slide",
+        grounded: false,
+        support: undefined,
+        wallContact: { side: 1, x: 216, slideSpeed: 135 },
+      }),
+    );
+  }
+  const backHand = getState().world[rig.slots.back.end];
+  assert.ok(
+    Math.abs(backHand.x - 16) < 6,
+    `expected back hand near wallLocalX=16, got ${backHand.x}`,
+  );
+});
+
+test("status ailments scale chill speed, freeze gait, drive struggle and breakout burst", () => {
+  const { actor, getState } = makeSyntheticActor();
+  let t = 0;
+  for (let i = 1; i <= 5; i++) {
+    t = i * 0.05;
+    actor.draw(baseInput({ x: 200 + i * 10, vx: 200, clock: t }));
+  }
+  const g0 = actor.snapshot().gait;
+  actor.draw(baseInput({ x: 260, vx: 200, clock: (t += 0.05) }));
+  const normalStep = actor.snapshot().gait - g0;
+
+  const g1 = actor.snapshot().gait;
+  actor.draw(
+    baseInput({
+      x: 270,
+      vx: 200,
+      clock: (t += 0.05),
+      status: { kind: "chilled", intensity: 1, remaining: 2 },
+    }),
+  );
+  const chillStep = actor.snapshot().gait - g1;
+  assert.ok(chillStep > 0 && chillStep < normalStep * 0.85);
+
+  const g2 = actor.snapshot().gait;
+  actor.draw(
+    baseInput({
+      x: 280,
+      vx: 200,
+      clock: (t += 0.05),
+      status: { kind: "frozen", intensity: 1, remaining: 2 },
+    }),
+  );
+  assert.equal(actor.snapshot().gait, g2);
+  assert.equal(getState().status.output.freezePose, true);
+
+  actor.draw(
+    baseInput({
+      x: 280,
+      vx: 0,
+      clock: (t += 0.05),
+      status: { kind: "snared", intensity: 1, struggle: 1, breakoutAge: 0.15 },
+    }),
+  );
+  assert.ok(getState().status.output.breakoutBurst > 0.8);
+  assert.ok(getState().status.output.torsoCrouch > 2);
+});
+
+test("floating parry shield controller solves deflect recoil, shatter decay, and reset", () => {
+  const ctrl = new FloatingShieldController();
+  const base = baseInput({
+    clock: 1.0,
+    floatingShield: {
+      active: true,
+      charges: 2,
+      maxCharges: 2,
+      deflectAt: 1.0,
+      deflectSide: 1,
+    },
+  });
+  const hit = ctrl.update(base, 0.016);
+  assert.equal(hit.visible, true);
+  assert.equal(hit.appear, 1);
+  assert.equal(hit.flash, 1);
+  assert.ok(hit.recoil > 0.5);
+  assert.ok(hit.tilt < 0);
+
+  const shattering = ctrl.update(
+    baseInput({
+      clock: 1.2,
+      floatingShield: {
+        active: false,
+        charges: 0,
+        maxCharges: 2,
+        shatterAt: 1.1,
+        rechargeProgress: 1.4,
+      },
+    }),
+    0.05,
+  );
+  assert.equal(shattering.visible, true);
+  assert.ok(shattering.shatter > 0.5 && shattering.shatter < 1);
+  assert.equal(shattering.recharge, 1);
+
+  ctrl.reset();
+  assert.equal(ctrl.output.visible, false);
+  assert.equal(ctrl.output.recoil, 0);
+});
+
+test("setWeaponVisible uses slots.front.end, teleport preserves gait, worldBone & destroy work", () => {
+  const { actor, rig, getState, isDestroyed } = makeSyntheticActor();
+  for (let i = 1; i <= 4; i++) {
+    actor.draw(baseInput({ x: 200 + i * 10, vx: 200, clock: i * 0.05 }));
+  }
+  const gaitBefore = actor.snapshot().gait;
+  actor.setWeaponVisible(false);
+  actor.draw(
+    baseInput({
+      x: 520,
+      vx: 200,
+      clock: 0.25,
+      teleport: true,
+    }),
+  );
+  assert.equal(getState().world[rig.slots.front.end].alpha, 0);
+  assert.ok(
+    actor.snapshot().gait >= gaitBefore,
+    "expected teleport to skip full actor reset",
+  );
+  const headPos = actor.worldBone(rig.slots.head);
+  assert.ok(headPos && headPos.x > 500 && headPos.y < 400);
+  actor.destroy();
+  assert.equal(isDestroyed(), true);
+});
+
+test("weapon styles drive greatsword two-hand IK, bow aim, shield guard recoil, and spellblade offhand cast", () => {
+  // Greatsword two-handed pommel IK pulls back hand near the weapon grip
+  const gs = makeSyntheticActor({
+    weaponStyle: "greatsword",
+    twoHanded: true,
+    pommelOffset: -10,
+  });
+  for (let i = 1; i <= 6; i++) {
+    gs.actor.draw(baseInput({ clock: i * 0.05, twoHandBlend: 1 }));
+  }
+  const gsFront = gs.getState().world[gs.rig.slots.front.end];
+  const gsBack = gs.getState().world[gs.rig.slots.back.end];
+  assert.ok(
+    Math.hypot(gsBack.x - gsFront.x, gsBack.y - gsFront.y) < 28,
+    `expected back hand near greatsword grip, got (${gsBack.x}, ${gsBack.y}) vs (${gsFront.x}, ${gsFront.y})`,
+  );
+
+  // Shield guard brace + impact updates recoil spring
+  const sh = makeSyntheticActor({
+    weaponStyle: "shield",
+    shieldCenter: { x: 8, y: -12 },
+  });
+  for (let i = 1; i <= 4; i++) {
+    sh.actor.draw(
+      baseInput({
+        clock: i * 0.05,
+        guardBrace: 1,
+        guardImpact: i === 2 ? 1 : 0,
+      }),
+    );
+  }
+  assert.ok(sh.getState().guardRecoil > 0);
+
+  // Bow & spellblade draw cleanly with finite bone transforms
+  const bow = makeSyntheticActor({ weaponStyle: "bow", bowSpan: 24 });
+  bow.actor.draw(
+    baseInput({ clock: 0.05, bowDraw: 0.9, bowTwang: 0.3, aimPitch: -0.35 }),
+  );
+  assert.ok(
+    Number.isFinite(bow.actor.snapshot().bones[bow.rig.slots.front.end].x),
+  );
+
+  const sb = makeSyntheticActor({ weaponStyle: "spellblade" });
+  for (let i = 1; i <= 5; i++) {
+    sb.actor.draw(
+      baseInput({
+        clock: i * 0.05,
+        offhandCast: {
+          mode: "cast-aim",
+          weight: 1,
+          progress: 0.5,
+          target: { x: 40, y: -36 },
+        },
+        dualCast: {
+          colors: [0x66ccff, 0xffaa44],
+          charge: 0.8,
+          variant: "hybrid",
+        },
+        bladeEnchants: [0x66ccff, 0xffaa44],
+      }),
+    );
+  }
+  const sbBack = sb.getState().world[sb.rig.slots.back.end];
+  assert.ok(Number.isFinite(sbBack.x + sbBack.y));
+  assert.ok(sbBack.x > 0, "expected spellblade offhand cast to reach forward");
+});
+
+test("scaling applies consistently to toWorld and weaponTip without double-scaling", () => {
+  const unscaled = makeSyntheticActor();
+  unscaled.actor.draw(baseInput({ clock: 0.05, scaleX: 1, scaleY: 1 }));
+  const tip1 = unscaled.actor.weaponTip();
+  const base1 = unscaled
+    .getState()
+    .toWorld(unscaled.getState().world[unscaled.rig.slots.front.end]);
+
+  const scaled = makeSyntheticActor();
+  scaled.actor.draw(baseInput({ clock: 0.05, scaleX: 1.5, scaleY: 0.75 }));
+  const tip2 = scaled.actor.weaponTip();
+  const base2 = scaled
+    .getState()
+    .toWorld(scaled.getState().world[scaled.rig.slots.front.end]);
+
+  assert.ok(Math.abs(tip2.x - 200 - (tip1.x - 200) * 1.5) < 1e-6);
+  assert.ok(Math.abs(tip2.y - 400 - (tip1.y - 400) * 0.75) < 1e-6);
+  assert.ok(Math.abs(base2.x - 200 - (base1.x - 200) * 1.5) < 1e-6);
+  assert.ok(Math.abs(base2.y - 400 - (base1.y - 400) * 0.75) < 1e-6);
+});
+
+test("frozen status locks combat layer blend weight during exit decay", () => {
+  const { actor, getState } = makeSyntheticActor();
+  actor.draw(
+    baseInput({ clock: 0.05, action: "slash", age: 0.05, instance: "s1" }),
+  );
+  actor.draw(baseInput({ clock: 0.08, action: "idle", age: 0 }));
+  const midExitWeight = getState().layers.combat.weight;
+  assert.ok(midExitWeight > 0 && midExitWeight < 1);
+
+  for (let i = 1; i <= 6; i++) {
+    actor.draw(
+      baseInput({
+        clock: 0.08 + i * 0.05,
+        action: "idle",
+        age: 0,
+        status: { kind: "frozen", intensity: 1, remaining: 2 },
+      }),
+    );
+    assert.equal(getState().layers.combat.weight, midExitWeight);
+  }
+});
+
+test("slope-only surface sampling anchors to surface.y instead of rootY", () => {
+  const { actor } = makeSyntheticActor();
+  for (let i = 1; i <= 8; i++) {
+    actor.draw(
+      baseInput({
+        x: 200,
+        y: 400,
+        clock: i * 0.05,
+        support: {
+          id: "slope-offset",
+          x: 200,
+          y: 392,
+          left: 80,
+          right: 320,
+          slope: -0.25,
+        },
+      }),
+    );
+  }
+  const offsetFeet = actor.snapshot().feet;
+  const avgOffsetY = (offsetFeet[0].y + offsetFeet[1].y) * 0.5;
+  assert.ok(
+    avgOffsetY < 396,
+    `expected feet anchored near surface.y=392, got avgY=${avgOffsetY}`,
   );
 });

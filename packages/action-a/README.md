@@ -2,13 +2,15 @@
 
 Layered, procedural skeletal animation for 2D action characters. Authored
 clips are blended on three layers (locomotion, combat, reaction) and then
-corrected by solvers: planted feet and balance, a weapon hand on rigid arm
-bones, body impulses, attention, a hit ragdoll and the get-up after it.
+corrected by solvers: planted feet and balance, complex terrain adaptation,
+multi-weapon arm IK, status ailment choreography, an autonomous floating parry
+shield, body impulses, attention, a hit ragdoll and the get-up after it.
 
 The core has no dependencies and no renderer. `@dewlight/action-a/phaser`
 draws it in a Phaser 3 scene (Canvas renderer).
 
-Status: pre-release, extracted from the game Dewlight Gate. The API may change.
+Status: pre-release (`v0.2.0`), extracted from Dewlight Gate. The API may
+change.
 
 ## Use
 
@@ -53,9 +55,33 @@ actor.draw({
 - **Input** — everything the game knows this tick (`ActorInput`). Gameplay
   state is read-only to the engine; it never moves the character.
 - **Pipeline** — `compose → express → legs → grip | doll → brace → follow →
-view → trail`, one file per stage in `src/stages`.
+floatingShield → view → trail`, one file per stage in `src/stages`.
 
 The rig is a biped with two arms. Other body plans are not supported yet.
+
+## What's new in `0.2.0`
+
+- **Complex terrain** — per-foot surface sampling (`support.heightAt`) for
+  steps and curbs, slope-matched boot angles and torso compensation
+  (`support.slope`), ledge-edge single-leg balance (`edgeBalance`), and airborne
+  wall-slide back-palm bracing (`wallContact`).
+- **Weapon styles & dual-hand IK** — `weaponStyle` supports `"blade"`, `"bow"`
+  (`bowDraw` / `bowTwang` / `aimPitch`), `"staff"` (`castCharge` /
+  `castColor`), `"greatsword"` (`twoHanded` / `pommelOffset` / `twoHandBlend`),
+  `"shield"` (`guardBrace` / `guardImpact` / `guardBroken` / `shieldCenter`),
+  and `"spellblade"` (`offhandCast`, `dualCast`, `bladeEnchants`).
+- **Status ailments (`StatusController`)** — `snared`, `frozen` (locks gait
+  and pose), `stunned`, `chilled` (scales gait speed), `burned`, active
+  `struggle` motion, and `breakoutAge` shatter bursts.
+- **Floating parry shield (`FloatingShieldController`)** — pure underdamped
+  spring solver with deflect recoil, flash, shatter decay, and recharge
+  progress.
+- **Lifecycle & visuals** — `teleport` preserves state across intentional
+  blinks, `setWeaponVisible(false)` cleanly hides `slots.front.end` and clears
+  its trail, `destroy()` tears down views, `worldBone()` / `weaponTip()` expose
+  solved world coordinates, and `ActorInput` adds `tint`, `hitFlash`, `scaleX`,
+  `scaleY`, `trailColor`, `trailEdgeColor`, `echoColor`, and custom `legSkin`
+  atlas frames.
 
 ## Renderers
 

@@ -43,15 +43,27 @@ export class PoseComposer {
     const events = this.events;
     const combat = layers.combat;
     const reaction = layers.reaction;
+    const poseAge = this.state.status.output.freezePose
+      ? (this.state.frozenAge ?? input.age)
+      : input.age;
+    const poseClock = this.state.status.output.freezePose
+      ? (this.state.frozenClock ?? input.clock)
+      : input.clock;
+    const poseDt = this.state.status.output.freezePose
+      ? 0
+      : dt * this.state.status.output.timeScale;
     if (fighting) {
       const result = combat.evaluate(
         rig.clip(input.action),
-        input.age,
-        input.clock,
+        poseAge,
+        poseClock,
         input.instance,
       );
       events.push(...result.events);
-      combat.weight = Math.min(1, combat.weight + (previous ? dt / 0.025 : 1));
+      combat.weight = Math.min(
+        1,
+        combat.weight + (previous ? poseDt / 0.025 : 1),
+      );
     } else if (combat.weight > 0 && !reacting) {
       // The inactive combat player finishes recovery independently of the base gait.
       const action =
@@ -61,11 +73,11 @@ export class PoseComposer {
       if (action)
         combat.evaluate(
           rig.clip(action),
-          combat.age + dt,
-          input.clock,
+          combat.age + poseDt,
+          poseClock,
           this.state.combatInstance,
         );
-      combat.weight = Math.max(0, combat.weight - dt / 0.1);
+      combat.weight = Math.max(0, combat.weight - poseDt / 0.1);
     }
     if (fighting) {
       this.state.lastCombat = input.action;
@@ -75,23 +87,23 @@ export class PoseComposer {
       combat.weight = 0;
       const result = reaction.evaluate(
         rig.clip(input.action),
-        input.age,
-        input.clock,
+        poseAge,
+        poseClock,
         input.instance,
       );
       events.push(...result.events);
       reaction.weight = Math.min(
         1,
-        reaction.weight + (previous ? dt / 0.015 : 1),
+        reaction.weight + (previous ? poseDt / 0.015 : 1),
       );
       this.state.lastReaction = input.action;
     } else if (reaction.weight > 0) {
       reaction.evaluate(
         rig.clip(this.state.lastReaction),
-        reaction.age + dt,
-        input.clock,
+        reaction.age + poseDt,
+        poseClock,
       );
-      reaction.weight = Math.max(0, reaction.weight - dt / 0.12);
+      reaction.weight = Math.max(0, reaction.weight - poseDt / 0.12);
     }
     const lastCombat = this.state.lastCombat;
     const maskedCombat =
@@ -144,16 +156,22 @@ export class PoseComposer {
               ? "run"
               : "walk"
             : "idle";
+    const poseClock = this.state.status.output.freezePose
+      ? (this.state.frozenClock ?? input.clock)
+      : input.clock;
+    const poseAge = this.state.status.output.freezePose
+      ? (this.state.frozenAge ?? input.age)
+      : input.age;
     const baseAge =
       baseAction === "walk" || baseAction === "run"
         ? gait
         : baseAction === input.action
-          ? input.age
-          : input.clock;
+          ? poseAge
+          : poseClock;
     const base = layers.locomotion.evaluate(
       rig.clip(baseAction),
       baseAge,
-      input.clock,
+      poseClock,
     );
     layers.locomotion.weight = 1;
     this.events = [...base.events];
@@ -173,7 +191,7 @@ export class PoseComposer {
     ) {
       pose[slots.hip].y -= moving
         ? Math.abs(Math.sin(cycle)) * rig.bob
-        : Math.sin(input.clock * 2.5) * 0.65;
+        : Math.sin(poseClock * 2.5) * 0.65;
       pose[slots.hip].x += Math.sin(cycle) * amount * rig.sway;
       pose[slots.chest].rotation +=
         amount * rig.lean + Math.sin(cycle) * amount * 0.065;

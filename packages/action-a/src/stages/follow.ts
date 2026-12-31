@@ -18,8 +18,10 @@ export class FollowStage {
     const { rig, world } = this.state;
     const slots = rig.slots;
     const weight = this.state.followEnabled && !input.reduced ? 1 : 0;
+    const vyTerm = clamp((input.vy ?? 0) / 520, -1, 1) * 0.42;
     const cape = this.cape.update(
-      clamp((input.vx * input.facing) / 300, -1.4, 1.4) * 0.8 -
+      clamp((input.vx * input.facing) / 300, -1.4, 1.4) * 0.8 +
+        vyTerm -
         pose[slots.chest].rotation * 0.85,
       dt,
       rig.motion.capeRate,

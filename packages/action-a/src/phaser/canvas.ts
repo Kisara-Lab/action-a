@@ -4,22 +4,30 @@ import type { RigPart } from "../part.ts";
 
 export type PhaserPart = RigPart<Phaser.Textures.Frame>;
 
+export interface RigRenderStyle {
+  tint?: number;
+  tintAlpha?: number;
+  hitFlash?: number;
+}
+
 /**
  * One render-list object drawing ordered rig parts.
  *
- * Opaque rigs draw straight onto the game canvas: source-over is associative,
+ * Opaque, un-tinted rigs draw straight onto the game canvas: source-over is associative,
  * so the result matches compositing through an intermediate surface without
- * the per-frame clear, repaint and scaled blit. Only a translucent group needs
- * the surface, so overlapping parts fade as one silhouette.
+ * the per-frame clear, repaint and scaled blit. Translucent, tinted, or flashing rigs
+ * composite through an offscreen surface so overlapping parts behave as one silhouette.
  */
 export function attachCanvasRig(
   container: Phaser.GameObjects.Container,
   parts: () => Iterable<PhaserPart>,
   extent = 128,
+  style?: RigRenderStyle,
 ) {
   let surface: HTMLCanvasElement | undefined;
   let paint: CanvasRenderingContext2D | undefined;
   let revision = -1;
+  let lastStyleKey = "";
   let ordered: PhaserPart[] | undefined;
   container.setBlendMode(Phaser.BlendModes.NORMAL);
   Object.assign(container, {
@@ -35,10 +43,13 @@ export function attachCanvasRig(
       const m = Phaser.GameObjects.GetCalcMatrix(src, camera).calc;
       // Rig construction finishes before first render; its part order is fixed.
       ordered ??= Array.from(parts());
+      const flash = style?.hitFlash ?? 0;
+      const hasTint = style?.tint !== undefined;
+      const hasFlash = flash > 0.01;
       ctx.save();
       ctx.globalCompositeOperation = "source-over";
       ctx.imageSmoothingEnabled = true;
-      if (alpha >= 0.999) {
+      if (alpha >= 0.999 && !hasTint && !hasFlash) {
         drawParts(ctx, ordered, m.a, m.b, m.c, m.d, m.tx, m.ty, 1);
         ctx.restore();
         return;
@@ -50,11 +61,32 @@ export function attachCanvasRig(
       }
       let current = 0;
       for (const p of ordered) current += p.revision;
-      if (current !== revision) {
+      const flashQ = Math.round(flash * 20);
+      const styleKey = `${style?.tint ?? -1}:${style?.tintAlpha ?? 0.34}:${flashQ}`;
+      if (current !== revision || styleKey !== lastStyleKey) {
         revision = current;
+        lastStyleKey = styleKey;
         paint!.setTransform(1, 0, 0, 1, 0, 0);
+        paint!.globalCompositeOperation = "source-over";
+        paint!.globalAlpha = 1;
         paint!.clearRect(0, 0, surface.width, surface.height);
         drawParts(paint!, ordered, 2, 0, 0, 2, extent * 2, extent * 2, 1);
+        if (hasTint) {
+          paint!.setTransform(1, 0, 0, 1, 0, 0);
+          paint!.globalCompositeOperation = "source-atop";
+          paint!.globalAlpha = style!.tintAlpha ?? 0.34;
+          paint!.fillStyle = `#${(style!.tint! & 0xffffff).toString(16).padStart(6, "0")}`;
+          paint!.fillRect(0, 0, surface.width, surface.height);
+        }
+        if (hasFlash) {
+          paint!.setTransform(1, 0, 0, 1, 0, 0);
+          paint!.globalCompositeOperation = "source-atop";
+          paint!.globalAlpha = Math.min(0.92, flash * 0.92);
+          paint!.fillStyle = "#fffdf2";
+          paint!.fillRect(0, 0, surface.width, surface.height);
+        }
+        paint!.globalCompositeOperation = "source-over";
+        paint!.globalAlpha = 1;
       }
       m.setToContext(ctx);
       ctx.globalAlpha = alpha;
