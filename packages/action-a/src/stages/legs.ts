@@ -31,7 +31,25 @@ export function solveLegs(
     previous ? makeInput(previous) : null,
     rig,
   );
+  state.surfaceSlope = result.surfaceSlope;
+  state.edgeBalance = { ...result.edgeBalance };
   const { targets, mobile } = result;
+  if (!input.grounded && input.wallContact && !input.doll?.active) {
+    const wallLocalX = clamp(
+      (input.wallContact.x - input.x) * input.facing,
+      -rig.leg * 1.4,
+      rig.leg * 1.4,
+    );
+    const wSign = Math.sign(input.wallContact.side * input.facing) || 1;
+    const wallIdx = wSign > 0 ? 1 : 0;
+    const outerIdx = 1 - wallIdx;
+    targets[wallIdx].x = wallLocalX - wSign * 2;
+    targets[wallIdx].y = -11;
+    targets[wallIdx].stance = false;
+    targets[outerIdx].x = -wSign * (rig.footSpan * 0.7);
+    targets[outerIdx].y = 5;
+    targets[outerIdx].stance = false;
+  }
   const balanceX = result.balanceX;
   state.motes.push(...result.events);
   state.feet = [];
@@ -112,10 +130,18 @@ export function solveLegs(
       .setPosition(fx, fy)
       .setRotation(
         stance
-          ? mobile
-            ? clamp((contacts[i].phase / rig.stance - 0.7) / 0.3) * 0.2
-            : 0
-          : -0.35,
+          ? result.footSlopes[i] * input.facing +
+              (mobile
+                ? clamp((contacts[i].phase / rig.stance - 0.7) / 0.3) * 0.2
+                : 0)
+          : !input.grounded && input.wallContact
+            ? i ===
+              (Math.sign(input.wallContact.side * input.facing) > 0 ? 1 : 0)
+              ? -0.75 * (Math.sign(input.wallContact.side * input.facing) || 1)
+              : 0.25
+            : result.edgeBalance.active
+              ? 0.38
+              : -0.35,
       )
       .setAlpha(alpha);
   }

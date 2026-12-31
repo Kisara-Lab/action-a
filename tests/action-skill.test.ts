@@ -6,7 +6,7 @@ import {
   type SkillDefinition,
 } from "@dewlight/action-skill";
 
-const SKILLS: Record<"thrust" | "spin" | "jab", SkillDefinition> = {
+const SKILLS: Record<"thrust" | "thrust2" | "spin" | "jab", SkillDefinition> = {
   thrust: {
     id: "thrust",
     cost: 20,
@@ -19,6 +19,17 @@ const SKILLS: Record<"thrust" | "spin" | "jab", SkillDefinition> = {
     hits: [{ at: 0.1, end: 0.24, reach: 110, height: 80 }],
     movement: { start: 0.1, end: 0.26, distance: 160 },
   },
+  thrust2: {
+    id: "thrust2",
+    cost: 0,
+    cooldown: 0,
+    duration: 0.32,
+    release: 0.08,
+    recovery: 0.22,
+    follows: { skill: "thrust", window: 1.0, after: 0.12 },
+    blink: { at: 0.08, dx: 220, dy: -20 },
+    hits: [{ at: 0.08, end: 0.18, reach: 120, height: 80 }],
+  },
   spin: {
     id: "spin",
     cost: 30,
@@ -27,6 +38,7 @@ const SKILLS: Record<"thrust" | "spin" | "jab", SkillDefinition> = {
     release: 0.14,
     recovery: 0.5,
     airOnly: true,
+    oncePerAir: true,
     bothSides: true,
     hits: [0.14, 0.3, 0.46].map((at) => ({
       at,
@@ -157,4 +169,69 @@ test("hit bands face one way unless told otherwise, and bad data is refused", ()
       }),
     RangeError,
   );
+});
+
+test("two-stage follows require an opener, allow cutting in after threshold, and fire once", () => {
+  const s = new SkillRuntime(SKILLS);
+  assert.equal(s.reason("thrust2", ground), "no-opener");
+  assert.equal(s.request("thrust2", ground), false);
+
+  assert.equal(s.request("thrust", ground), true);
+  s.tick(0.14, ground);
+  assert.equal(s.canStart("thrust2"), true);
+  assert.equal(s.request("thrust2", ground), true);
+  const step = s.tick(0.01, ground);
+  assert.equal(s.active?.skill, "thrust2");
+  assert.equal(step.events[0].type, "cancel");
+
+  // Single-use per opener cast
+  s.tick(0.4, ground);
+  assert.equal(s.reason("thrust2", ground), "no-opener");
+
+  // Window expiry closes follow-up
+  s.reset();
+  s.request("thrust", ground);
+  s.tick(1.2, ground);
+  assert.equal(s.reason("thrust2", ground), "no-opener");
+});
+
+test("blink emits exact signed displacement once across 10, 30 and 120 fps", () => {
+  for (const facing of [1, -1] as const) {
+    const f = { ...ground, facing };
+    const totals = [10, 30, 120].map((fps) => {
+      const s = new SkillRuntime(SKILLS);
+      s.request("thrust", f);
+      s.tick(0.14, f);
+      s.request("thrust2", f);
+      let count = 0;
+      let dx = 0;
+      let dy = 0;
+      for (let i = 0; i < fps; i++) {
+        const step = s.tick(1 / fps, f);
+        if (step.blink) {
+          count++;
+          dx += step.blink.dx;
+          dy += step.blink.dy;
+        }
+      }
+      return { count, dx, dy };
+    });
+    assert.deepEqual(totals, [
+      { count: 1, dx: 220 * facing, dy: -20 },
+      { count: 1, dx: 220 * facing, dy: -20 },
+      { count: 1, dx: 220 * facing, dy: -20 },
+    ]);
+  }
+});
+
+test("restoreAir recharges oncePerAir skills without touching the ground", () => {
+  const s = new SkillRuntime(SKILLS);
+  assert.equal(s.request("spin", air), true);
+  s.tick(0.8, air);
+  assert.equal(s.reason("spin", air), "once-per-air");
+  s.restoreAir("spin");
+  // Cooldown still applies independently of air charge
+  assert.equal(s.reason("spin", air), "cooldown");
+  s.tick(6.0, air);
+  assert.equal(s.reason("spin", air), null);
 });

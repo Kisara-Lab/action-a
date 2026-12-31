@@ -1,0 +1,30 @@
+{
+  "name": "@dewlight/action-camera",
+  "version": "0.2.0",
+  "description": "Simulation-clock 2D side-scrolling action camera with turn-hysteresis look-ahead, vertical deadzone anchoring, arena framing, and reduced-motion support.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Kisara-Lab/action-a.git",
+    "directory": "packages/action-camera"
+  },
+  "homepage": "https://github.com/Kisara-Lab/action-a/tree/main/packages/action-camera#readme",
+  "bugs": "https://github.com/Kisara-Lab/action-a/issues"
+}

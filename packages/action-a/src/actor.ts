@@ -38,6 +38,7 @@ export class ActionActor<V extends ActorView = ActorView> {
   private blade: WeaponTrail;
 
   private epoch = 0;
+  private weaponHidden = false;
   /** A combo keeps the swing it started with until its instance changes. */
   private attack: { id: string | number; action: string } | null = null;
   constructor(definition: RigDefinition, view: (state: ActorState) => V) {
@@ -81,6 +82,12 @@ export class ActionActor<V extends ActorView = ActorView> {
   setVisible(value: boolean) {
     this.view.setVisible(value);
   }
+  destroy() {
+    this.view.destroy?.();
+  }
+  setWeaponVisible(value: boolean) {
+    this.weaponHidden = !value;
+  }
   reset() {
     this.state.reset();
     this.composer.reset();
@@ -105,12 +112,21 @@ export class ActionActor<V extends ActorView = ActorView> {
       rig = this.rig;
     this.setVisible(input.visible !== false);
     if (input.visible === false) return;
-    if (
-      state.last &&
-      (input.clock < state.last.clock ||
-        Math.hypot(input.x - state.last.x, input.y - state.last.y) > 180)
-    )
-      this.reset();
+    if (state.last) {
+      const jumped =
+        Math.hypot(input.x - state.last.x, input.y - state.last.y) > 180;
+      if (input.clock < state.last.clock || (jumped && !input.teleport)) {
+        this.reset();
+      } else if (jumped && input.teleport) {
+        // Preserve layers, cape springs, and afterimages across intentional blinks.
+        this.blade.clear();
+        for (const c of this.state.contacts) {
+          c.planted = false;
+          c.weight = 0;
+          c.stage = "swing";
+        }
+      }
+    }
     if (input.instance !== undefined && traitsOf(rig, input.action).latched) {
       if (this.attack?.id !== input.instance)
         this.attack = { id: input.instance, action: input.action };
@@ -123,7 +139,7 @@ export class ActionActor<V extends ActorView = ActorView> {
       if (this.doll.transition(input, previous)) this.blade.clear();
       input = this.advance(input, previous, dt);
       const pose = this.composer.compose(input, previous, dt);
-      this.expression.apply(pose, input, this.composer.reacting);
+      this.expression.apply(pose, input, this.composer.reacting, dt);
       state.world = worldPose(rig.bones, pose, state.world);
       // The grip follows the affine wrist, while the blade remains rigid.
       rigidify(state.world[rig.slots.front.end]);
@@ -136,8 +152,14 @@ export class ActionActor<V extends ActorView = ActorView> {
       braceHand(state, input);
       state.contact.endFrame(dt);
       this.follow.apply(pose, input, dt);
+      state.floatingShield.update(input, dt);
+      if (this.weaponHidden) {
+        const w = state.world[rig.slots.front.end];
+        if (w) w.alpha = 0;
+      }
       this.view.submit(input);
-      this.blade.update(input, previous, dt, this.composer.reacting);
+      if (this.weaponHidden) this.blade.clear();
+      else this.blade.update(input, previous, dt, this.composer.reacting);
       for (const event of this.composer.events)
         if (
           (event === "land" && input.clock - state.landAt > 0.05) ||
@@ -153,13 +175,29 @@ export class ActionActor<V extends ActorView = ActorView> {
         .filter((p) => input.clock - p.time < 0.35)
         .slice(-10);
     }
-    this.view.render(input, this.blade, this.grip);
+    this.view.render(
+      this.weaponHidden ? { ...input, weaponGlow: 0 } : input,
+      this.blade,
+      this.grip,
+    );
   }
   /** Frame bookkeeping before any pose work: air blend, stride distance,
    *  turn/start/landing timestamps. Returns the input the stages should see. */
   private advance(input: ActorInput, previous: ActorInput | null, dt: number) {
     const state = this.state,
       rig = this.rig;
+    const status = state.status.update(
+      input.status,
+      input.clock,
+      !!input.reduced,
+    );
+    if (status.freezePose) {
+      if (state.frozenAge === undefined) state.frozenAge = input.age;
+      if (state.frozenClock === undefined) state.frozenClock = input.clock;
+    } else {
+      state.frozenAge = undefined;
+      state.frozenClock = undefined;
+    }
     if (rig.flying) input = { ...input, grounded: false };
     if (!previous) state.airWeight = input.grounded ? 0 : 1;
     else
@@ -180,11 +218,13 @@ export class ActionActor<V extends ActorView = ActorView> {
       previous &&
       previous.grounded &&
       input.grounded &&
+      !input.teleport &&
+      !status.freezePose &&
       !traitsOf(rig, input.action).gaitFrozen
         ? Math.abs(input.x - previous.x - supportDx)
         : 0;
-    state.gait += distance / rig.stride;
-    if (!rig.motion.trustVelocity && previous && dt > 0)
+    state.gait += (distance * status.timeScale) / rig.stride;
+    if (!rig.motion.trustVelocity && previous && dt > 0 && !input.teleport)
       input = { ...input, vx: (input.x - previous.x) / dt };
     state.last = {
       ...input,
@@ -208,6 +248,25 @@ export class ActionActor<V extends ActorView = ActorView> {
       });
     }
     return input;
+  }
+  /** World-space solved position of a named bone from the last frame, or null. */
+  worldBone(name: string): { x: number; y: number } | null {
+    const bone = this.state.world[name];
+    const last = this.state.last;
+    if (!bone || !last) return null;
+    return {
+      x: last.x + bone.x * last.facing * (last.scaleX ?? 1),
+      y: last.y + bone.y * (last.scaleY ?? 1),
+    };
+  }
+  /** World-space position of the solved weapon tip from the last frame. */
+  weaponTip(): { x: number; y: number } {
+    const last = this.state.last;
+    if (!last) return { x: this.blade.tip.x, y: this.blade.tip.y };
+    return {
+      x: last.x + (this.blade.tip.x - last.x) * (last.scaleX ?? 1),
+      y: last.y + (this.blade.tip.y - last.y) * (last.scaleY ?? 1),
+    };
   }
   /** Read-only diagnostics for the preview tool. */
   snapshot() {

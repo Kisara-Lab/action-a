@@ -73,7 +73,15 @@ export class RecoveryController {
     this.output.hand.weight = this.output.crouch = this.output.tuck = 0;
   }
   update(input: RecoveryInput) {
-    const start = this.clock;
+    let start = this.clock;
+    if (start >= 0 && input.clock < start) {
+      this.clock = -999;
+      return this.sample(input);
+    }
+    if (start >= 0 && input.clock - start > 0.25) {
+      start = input.clock - 0.25;
+      this.clock = start;
+    }
     if (start < 0 || input.clock - start <= 1 / 120 + 1e-8)
       return this.sample(input);
     const d = input.doll;

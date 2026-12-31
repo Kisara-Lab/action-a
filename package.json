@@ -7,7 +7,7 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build -w packages/action-a && npm run build -w packages/action-skill",
+    "build": "npm run build -w packages/action-a && npm run build -w packages/action-skill && npm run build -w packages/action-camera",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --conditions=source --experimental-strip-types --test tests/*.test.ts",
     "format": "prettier --write packages tests README.md",

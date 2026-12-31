@@ -30,6 +30,13 @@ export interface SkillDefinition {
   launch?: { at: number; speed: number };
   /** Gravity multiplier until `end`. */
   gravity?: { end: number; scale: number };
+  /** A second stage: may start only within `window` seconds of `skill`
+   *  starting, once per cast, and may interrupt that skill from `after`
+   *  seconds into it (its release by default). */
+  follows?: { skill: string; window: number; after?: number };
+  /** An instant displacement at `at`: `dx` along the facing, `dy` down.
+   *  The game applies it and resolves collisions. */
+  blink?: { at: number; dx: number; dy: number };
 }
 export interface SkillInstance<Id extends string = string> {
   id: number;
@@ -52,7 +59,7 @@ export interface SkillInput {
 }
 /** Why a skill cannot start right now. */
 export type SkillBlock =
-  "blocked" | "air-only" | "once-per-air" | "cooldown" | "energy";
+  "blocked" | "air-only" | "once-per-air" | "cooldown" | "energy" | "no-opener";
 export interface SkillEvent<Id extends string = string> {
   type: "prepare" | "release" | "hit" | "recovery" | "complete" | "cancel";
   instance: number;
@@ -80,6 +87,8 @@ export interface SkillStep<Id extends string = string> {
   cost: number;
   dx: number;
   launch: number | null;
+  /** An instant move to apply this step, already signed by the facing. */
+  blink: { dx: number; dy: number } | null;
   gravity: number;
   events: SkillEvent<Id>[];
   hits: SkillHit<Id>[];

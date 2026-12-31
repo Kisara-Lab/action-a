@@ -15,6 +15,10 @@ export interface SupportSurface {
   y: number;
   left?: number;
   right?: number;
+  /** Ground surface slope in radians (+ = slopes down to the right, - = slopes up to the right). */
+  slope?: number;
+  /** Optional world-X terrain height sampler for stairs, curbs, and compound slopes. */
+  heightAt?: (worldX: number) => number;
 }
 export interface SupportState {
   x: number;
@@ -55,9 +59,37 @@ export interface SupportOutput {
   chestLean: number;
   mobile: boolean;
   planted: boolean;
+  footSlopes: [number, number];
+  surfaceSlope: number;
+  edgeBalance: { active: boolean; side: -1 | 1; ratio: number };
   events: { x: number; y: number; time: number; kind: "step" }[];
 }
 export type SupportRig = RigDefinition;
+function sampleSurfaceHeight(
+  surface: SupportSurface | undefined,
+  worldX: number,
+  rootY: number,
+  maxStep: number,
+): { deltaY: number; slope: number } {
+  if (!surface) return { deltaY: 0, slope: 0 };
+  const groundY = surface.heightAt
+    ? surface.heightAt(worldX)
+    : surface.slope
+      ? rootY + (worldX - surface.x) * Math.tan(surface.slope)
+      : surface.y;
+  const deltaY = clamp(groundY - rootY, -maxStep, maxStep);
+  const slope = surface.heightAt
+    ? clamp(
+        Math.atan2(
+          surface.heightAt(worldX + 6) - surface.heightAt(worldX - 6),
+          12,
+        ),
+        -0.65,
+        0.65,
+      )
+    : clamp(surface.slope ?? 0, -0.65, 0.65);
+  return { deltaY, slope };
+}
 const contact = (): SupportState => ({
   x: 0,
   y: 0,
@@ -82,6 +114,9 @@ export class SupportController {
     chestLean: 0,
     mobile: false,
     planted: false,
+    footSlopes: [0, 0],
+    surfaceSlope: 0,
+    edgeBalance: { active: false, side: 1, ratio: 0 },
     events: [],
   };
   private stopAt = -999;
@@ -98,6 +133,9 @@ export class SupportController {
     this.output.balanceX = 0;
     this.output.pelvisY = this.output.chestLean = 0;
     this.output.mobile = this.output.planted = false;
+    this.output.footSlopes[0] = this.output.footSlopes[1] = 0;
+    this.output.surfaceSlope = 0;
+    this.output.edgeBalance = { active: false, side: 1, ratio: 0 };
     for (const target of this.output.targets)
       Object.assign(target, { x: 0, y: 0, stance: false });
     this.output.events.length = 0;
@@ -107,6 +145,7 @@ export class SupportController {
     if (this.output.planted)
       for (let i = 0; i < 2; i++) {
         const t = this.output.targets[i];
+        if (!t.stance) continue;
         const dx =
           t.x - hipX - this.output.balanceX - (i ? 1 : -1) * rig.footSpan * 0.6;
         pelvis = Math.max(
@@ -241,6 +280,34 @@ export class SupportController {
     const dt = previous ? Math.max(0, input.clock - previous.clock) : 0;
     const span = (rig.stride * rig.stance) / 2;
     const targets = this.output.targets;
+    const surface = input.support;
+    const maxStep = rig.leg * 0.72;
+    let edgeActive = false;
+    let edgeSide: -1 | 1 = 1;
+    let edgeRatio = 0;
+    if (
+      planted &&
+      !mobile &&
+      surface?.left !== undefined &&
+      surface?.right !== undefined &&
+      surface.right - surface.left > rig.footSpan * 1.5
+    ) {
+      const distLeft = input.x - surface.left;
+      const distRight = surface.right - input.x;
+      const edgeThresh = rig.footSpan + 6;
+      const minEdge = Math.min(distLeft, distRight);
+      if (minEdge < edgeThresh) {
+        edgeRatio = clamp(1 - minEdge / edgeThresh, 0, 1);
+        edgeActive = edgeRatio > 0.12;
+        const dropDir = distRight < distLeft ? 1 : -1;
+        edgeSide = dropDir * input.facing >= 0 ? 1 : -1;
+      }
+    }
+    this.output.edgeBalance = {
+      active: edgeActive,
+      side: edgeSide,
+      ratio: edgeRatio,
+    };
     for (let i = 0; i < 2; i++) {
       const sign = i ? 1 : -1,
         phase = (input.gait + i * 0.5) % 1;
@@ -298,6 +365,21 @@ export class SupportController {
           localY -= (i ? 4 : 9) * tuck;
         }
       }
+      if (
+        edgeActive &&
+        sign !== edgeSide &&
+        surface?.left !== undefined &&
+        surface?.right !== undefined
+      ) {
+        // Pull the inner safe foot cleanly inward on the platform to hold balance.
+        const safeWorldX = clamp(
+          input.x + localX * input.facing,
+          surface.left + 4,
+          surface.right - 4,
+        );
+        localX = (safeWorldX - input.x) * input.facing;
+        stance = true;
+      }
       if (traitsOf(rig, input.action).feetFollowRoot) {
         const r = input.root.rotation,
           px = localX,
@@ -305,7 +387,6 @@ export class SupportController {
         localX = input.root.x + Math.cos(r) * px - Math.sin(r) * py;
         localY = input.root.y + Math.sin(r) * px + Math.cos(r) * py;
       }
-      const surface = input.support;
       if (contact.planted && surface && contact.surfaceId === surface.id) {
         contact.x = surface.x + contact.localX;
         contact.y = surface.y + contact.localY;
@@ -322,7 +403,15 @@ export class SupportController {
             : input.x + localX * input.facing) <= surface.right);
       const reachable =
         !contact.planted || Math.abs(contact.x - input.x) < rig.leg * 1.85;
-      if (!inside || !reachable) stance = false;
+      if (!inside || !reachable || (edgeActive && sign === edgeSide))
+        stance = false;
+      const footWorldX =
+        contact.planted && stance ? contact.x : input.x + localX * input.facing;
+      const terrain =
+        planted && stance
+          ? sampleSurfaceHeight(surface, footWorldX, input.y, maxStep)
+          : { deltaY: 0, slope: 0 };
+      this.output.footSlopes[i] = terrain.slope;
       if (planted && stance) {
         if (
           !contact.planted ||
@@ -334,7 +423,14 @@ export class SupportController {
             Math.abs(previous.y - input.y) > 2)
         ) {
           contact.x = input.x + localX * input.facing;
-          contact.y = input.y;
+          const base = sampleSurfaceHeight(
+            surface,
+            contact.x,
+            input.y,
+            maxStep,
+          );
+          contact.y = input.y + base.deltaY;
+          this.output.footSlopes[i] = base.slope;
           contact.surfaceId = input.support?.id;
           contact.localX = contact.x - (input.support?.x ?? 0);
           contact.localY = contact.y - (input.support?.y ?? 0);
@@ -345,13 +441,20 @@ export class SupportController {
               time: input.clock,
               kind: "step",
             });
+        } else {
+          // Follow stepped or sloped surface height smoothly even while planted on a wide support.
+          contact.y = input.y + terrain.deltaY;
+          contact.localY = contact.y - (input.support?.y ?? 0);
         }
         contact.planted = true;
         localX = (contact.x - input.x) * input.facing;
         localY = contact.y - input.y;
       } else {
         contact.planted = false;
-        if (oldFeet[i] && previous) {
+        if (edgeActive && sign === edgeSide) {
+          localX = edgeSide * (rig.footSpan * 0.85 + 2);
+          localY = 5 + Math.sin(input.clock * 5.2) * 2.5 * edgeRatio;
+        } else if (oldFeet[i] && previous) {
           const target = {
             x: input.x + localX * input.facing,
             y: input.y + localY,
@@ -365,6 +468,8 @@ export class SupportController {
           );
           localX = (oldFeet[i].x + dx * weight - input.x) * input.facing;
           localY = oldFeet[i].y + dy * weight - input.y;
+        } else if (planted) {
+          localY = Math.min(localY, terrain.deltaY);
         }
       }
       contact.phase = phase;
@@ -384,11 +489,13 @@ export class SupportController {
       contact.weight = previous ? approach(contact.weight, load, dt, 28) : load;
       Object.assign(targets[i], { x: localX, y: localY, stance });
     }
+    this.output.surfaceSlope =
+      (this.output.footSlopes[0] + this.output.footSlopes[1]) * 0.5;
     const acceleration =
       previous && dt > 0
         ? clamp((input.vx - previous.vx) / dt, -1800, 1800)
         : 0;
-    const shift = planted
+    const baseShift = planted
       ? balanceTarget(
           targets[0].x,
           targets[1].x,
@@ -399,6 +506,13 @@ export class SupportController {
           rig.support,
         )
       : 0;
+    const shift = edgeActive
+      ? clamp(
+          baseShift - edgeSide * rig.support.shift * 0.72 * edgeRatio,
+          -rig.support.shift,
+          rig.support.shift,
+        )
+      : baseShift;
     this.balanceX = approach(this.balanceX, shift, dt, rig.support.response);
     this.output.balanceX = this.balanceX;
     this.output.mobile = mobile;

@@ -1,15 +1,59 @@
 import type { MovePose, RigDefinition } from "../definition.ts";
 import type { RigPart } from "../part.ts";
+import {
+  FloatingShieldController,
+  type FloatingShieldInput,
+  type FloatingShieldOutput,
+} from "../aegis/controller.ts";
 import { ContactController } from "../contact/controller.ts";
 import { AnimationLayer, type WorldPose } from "../core.ts";
 import type { DollHitState } from "../doll-hit/state.ts";
 import type { IntentTarget } from "../intent/controller.ts";
 import { RecoveryController } from "../recovery/controller.ts";
+import {
+  StatusController,
+  type StatusInput,
+  type StatusKind,
+} from "../status/controller.ts";
 
 import {
   SupportController,
   type SupportSurface,
 } from "../support/controller.ts";
+
+export type {
+  FloatingShieldInput,
+  FloatingShieldOutput,
+  StatusInput,
+  StatusKind,
+};
+export { FloatingShieldController };
+
+/** Off-hand casting IK choreography for dual-action spellblade/hybrid casters. */
+export interface OffhandCastInput {
+  /** Off-hand casting mode: traces blade sigils, projects forward, or weaves behind. */
+  mode: "blade-trace" | "cast-aim" | "dual-weave";
+  /** Blend weight 0..1 toward the off-hand IK target. */
+  weight: number;
+  /** Progress 0..1 along blade-trace/weave oscillation (or aim elevation blend). */
+  progress?: number;
+  /** Optional aim target in actor-local space (+X forward). */
+  target?: Point;
+}
+
+/** Dual-channel spellblade ritual & release VFX telemetry. */
+export interface DualCastInput {
+  /** Primary & secondary spell/enchantment ring colors (0xRRGGBB). */
+  colors: [number, number];
+  /** Charge intensity 0..1 while channeling. */
+  charge: number;
+  /** Age in seconds since cast release burst (triggers outward burst VFX). */
+  releaseAge?: number;
+  /** True right after a chant is interrupted (emits scatter shards). */
+  interrupted?: boolean;
+  /** Ritual geometry variant: enchant circles sword, dual-spell floats twin planes, hybrid splits blade + hand. */
+  variant?: "enchant" | "hybrid" | "spell";
+}
 
 /** Everything the game tells an actor each frame. Gameplay state is read-only here. */
 export interface ActorInput {
@@ -37,6 +81,54 @@ export interface ActorInput {
   visible?: boolean;
   /** Whole-body opacity, multiplied into the pose. */
   alpha?: number;
+  /** Intentional blink/teleport displacement (>180px) that skips full reset. */
+  teleport?: boolean;
+  /** Brief white impact flash intensity, 0..1. */
+  hitFlash?: number;
+  /** Optional 0xRRGGBB silhouette wash for archetype/boss differentiation. */
+  tint?: number;
+  /** Per-actor scale multipliers (defaults to 1). */
+  scaleX?: number;
+  scaleY?: number;
+  /** Dynamic WeaponTrail ribbon fill and tip-edge colors. */
+  trailColor?: number;
+  trailEdgeColor?: number;
+  /** Weapon aura glow intensity, 0..1 (e.g. Riposte-ready / streak). */
+  weaponGlow?: number;
+  /** Force afterimage emission even when the action lacks traits.echo. */
+  echo?: boolean;
+  /** Afterimage tint override (defaults to 0xb9e5d4). */
+  echoColor?: number;
+  /** Aiming elevation pitch in radians (0 = horizontal forward, negative = up, positive = down). */
+  aimPitch?: number;
+  /** Live bowstring draw tension 0..1 when rig.weaponStyle === "bow". */
+  bowDraw?: number;
+  /** Post-release bowstring twang vibration 0..1 when rig.weaponStyle === "bow". */
+  bowTwang?: number;
+  /** Arcane channeling charge 0..1 when rig.weaponStyle === "staff". */
+  castCharge?: number;
+  /** Optional 0xRRGGBB tint for mage staff sigil & mana motes. */
+  castColor?: number;
+  /** Override 0..1 weight for two-handed back-hand pommel IK (greatsword). */
+  twoHandBlend?: number;
+  /** Heavy shield active guard brace weight 0..1. */
+  guardBrace?: number;
+  /** Impulse 0..1 delivered onto heavy shield guard spring on block impact. */
+  guardImpact?: number;
+  /** True while heavy shield guard is shattered / broken. */
+  guardBroken?: boolean;
+  /** Wall contact for vertical wall-slide bracing & leg contact. */
+  wallContact?: { side: -1 | 1; x: number; slideSpeed?: number };
+  /** Crowd-control, ailment, struggle pulse & breakout shatter state. */
+  status?: StatusInput;
+  /** Off-hand casting IK instruction (used when rig.weaponStyle === "spellblade" or armed casters). */
+  offhandCast?: OffhandCastInput;
+  /** Dual-slot bone-anchored sigil & release burst VFX state. */
+  dualCast?: DualCastInput;
+  /** Up to 2 enchanted elemental energy strands swirling along the weapon blade (0xRRGGBB). */
+  bladeEnchants?: [number?, number?];
+  /** Autonomous floating arcane parry shield. */
+  floatingShield?: FloatingShieldInput;
 }
 export interface Point {
   x: number;
@@ -64,6 +156,8 @@ export class ActorState {
   readonly contact = new ContactController();
   readonly support = new SupportController();
   readonly recovery = new RecoveryController();
+  readonly status = new StatusController();
+  readonly floatingShield = new FloatingShieldController();
   readonly contacts = this.support.contacts;
   readonly hand: Point = { x: 0, y: 0 };
   readonly pelvisOffset: Point = { x: 0, y: 0 };
@@ -87,6 +181,12 @@ export class ActorState {
   followEnabled = true;
   contactEnabled = true;
   recoveryEnabled = true;
+  surfaceSlope = 0;
+  edgeBalance = { active: false, side: 1 as -1 | 1, ratio: 0 };
+  guardRecoil = 0;
+  guardRecoilVel = 0;
+  frozenAge: number | undefined = undefined;
+  frozenClock: number | undefined = undefined;
   readonly rig: RigDefinition;
   constructor(rig: RigDefinition) {
     this.rig = rig;
@@ -109,6 +209,8 @@ export class ActorState {
     this.contact.reset();
     this.support.reset();
     this.recovery.reset();
+    this.status.reset();
+    this.floatingShield.reset();
     Object.values(this.layers).forEach((layer) => layer.reset());
     this.hand.x = this.hand.y = 0;
     this.pelvisOffset.x = this.pelvisOffset.y = 0;
@@ -123,5 +225,11 @@ export class ActorState {
     this.landImpact = 0;
     this.lastCombat = undefined;
     this.combatInstance = undefined;
+    this.surfaceSlope = 0;
+    this.edgeBalance = { active: false, side: 1, ratio: 0 };
+    this.guardRecoil = 0;
+    this.guardRecoilVel = 0;
+    this.frozenAge = undefined;
+    this.frozenClock = undefined;
   }
 }

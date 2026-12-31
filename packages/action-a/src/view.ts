@@ -16,4 +16,5 @@ export interface ActorView {
   submit(input: ActorInput): void;
   /** Redraw overlays: weapon trail, shadow, dust, debug skeleton. */
   render(input: ActorInput, trail: WeaponTrail, grip: WeaponGrip): void;
+  destroy?(): void;
 }

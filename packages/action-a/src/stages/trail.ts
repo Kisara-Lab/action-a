@@ -53,12 +53,14 @@ export class WeaponTrail {
     const history = this.history;
     const w = world[slots.front.end];
 
+    const isBow = rig.weaponStyle === "bow";
     this.base = this.state.toWorld({ x: w.x, y: w.y });
     const bladeLength = rig.bladeLength;
-    this.tip = this.state.toWorld({
-      x: w.x - w.c * bladeLength,
-      y: w.y - w.d * bladeLength,
-    });
+    this.tip = this.state.toWorld(
+      isBow
+        ? { x: w.x + w.a * bladeLength, y: w.y + w.b * bladeLength }
+        : { x: w.x - w.c * bladeLength, y: w.y - w.d * bladeLength },
+    );
     const latest = history.at(-1)?.tip ?? this.tip;
     this.speed =
       previous && dt > 0
@@ -91,6 +93,16 @@ export class WeaponTrail {
           ? this.shoulder.y + (shoulder.y - this.shoulder.y) * u
           : shoulder.y;
         sampleWeapon(motion, age, this.target, this.state.airWeight);
+        const pitch = input.aimPitch ?? 0;
+        if (pitch) {
+          const c = Math.cos(pitch),
+            s = Math.sin(pitch);
+          const gx = this.target.x,
+            gy = this.target.y;
+          this.target.x = gx * c - gy * s;
+          this.target.y = gx * s + gy * c;
+          this.target.rotation += pitch;
+        }
         const arm = solveArm(
           sx,
           sy,
@@ -116,9 +128,17 @@ export class WeaponTrail {
         sample.base.y = y + arm.y;
         sample.tip.x =
           sample.base.x +
-          Math.sin(this.target.rotation) * bladeLength * input.facing;
+          (isBow
+            ? Math.cos(this.target.rotation)
+            : Math.sin(this.target.rotation)) *
+            bladeLength *
+            input.facing;
         sample.tip.y =
-          sample.base.y - Math.cos(this.target.rotation) * bladeLength;
+          sample.base.y +
+          (isBow
+            ? Math.sin(this.target.rotation)
+            : -Math.cos(this.target.rotation)) *
+            bladeLength;
         // The current endpoint is always the actual final rendered weapon.
         if (Math.abs(age - input.age) < 1e-6) {
           sample.base.x = this.base.x;
@@ -133,7 +153,7 @@ export class WeaponTrail {
     }
     this.shoulder.x = world[slots.front.upper].x;
     this.shoulder.y = world[slots.front.upper].y;
-    while (history.length && input.clock - history[0].time >= 0.13)
+    while (history.length && input.clock - history[0].time >= 0.2)
       history.shift();
   }
 }

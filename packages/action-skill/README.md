@@ -2,14 +2,16 @@
 
 Frame-rate independent simulation of character skills: three phases
 (anticipation, release, recovery), hit windows, forced movement, launches,
-gravity scaling, cooldowns, a one-slot input buffer and per-target hit
-de-duplication. Pure TypeScript, no dependencies, no renderer.
+instant blinks, gravity scaling, two-stage follow-up moves, cooldowns, a
+one-slot input buffer, air-charge resets and per-target hit de-duplication. Pure
+TypeScript, no dependencies, no renderer.
 
 The runtime decides _when_ things happen. Resources, collision and damage stay
 in your game: it tells you what a step costs, how far to move and which hit
 bands are open, and you apply them.
 
-Status: pre-release, extracted from the game Dewlight Gate. The API may change.
+Status: pre-release (`v0.2.0`), extracted from Dewlight Gate. The API may
+change.
 
 ## Use
 
@@ -28,16 +30,31 @@ const skills = new SkillRuntime({
     hits: [{ at: 0.1, end: 0.24, reach: 112, height: 85 }],
     movement: { start: 0.1, end: 0.26, distance: 160 },
   },
+  blinkSlash: {
+    id: "blinkSlash",
+    cost: 0,
+    cooldown: 0,
+    duration: 0.28,
+    release: 0.08,
+    recovery: 0.18,
+    follows: { skill: "thrust", window: 1.2 },
+    blink: { at: 0.08, dx: 220, dy: 0 },
+    hits: [{ at: 0.08, end: 0.16, reach: 120, height: 70 }],
+  },
 });
 
 // on key press
 if (!skills.request("thrust", { energy, grounded, facing }))
-  show(skills.reason("thrust", { energy, grounded, facing })); // "cooldown", "energy" …
+  show(skills.reason("thrust", { energy, grounded, facing })); // "cooldown", "energy", "no-opener" …
 
 // every simulation step
 const step = skills.tick(dt, { energy, grounded, facing, blocked: stunned });
 energy -= step.cost;
 x += step.dx;
+if (step.blink) {
+  x += step.blink.dx;
+  y += step.blink.dy;
+}
 if (step.launch !== null) vy = step.launch;
 gravityScale = step.gravity;
 for (const hit of step.hits)
@@ -56,6 +73,14 @@ for (const hit of step.hits)
 - `hitCancel: { after, into }` opens only after you report a landed hit with
   `skills.confirm(hit.instance)`: the listed actions and skills may then
   interrupt from `after` seconds on. A miss opens nothing.
+- `follows: { skill, window, after? }` defines a single-use second-stage move
+  that may start within `window` seconds of `skill`, and may cut into `skill`
+  from `after` seconds onward (defaults to `skill`'s `release`). Attempts
+  outside the window return `"no-opener"` from `reason()`.
+- `blink: { at, dx, dy }` emits a one-shot signed instant displacement on
+  `step.blink`; your game applies it and resolves collisions.
+- `restoreAir(skill?)` clears `oncePerAir` charges mid-air (for example on a
+  pogo bounce).
 
 `tick` advances in 1/120 s substeps, so results are the same at 10 or 120 frames
 per second. `tick(0)` changes nothing, which makes pausing trivial.
