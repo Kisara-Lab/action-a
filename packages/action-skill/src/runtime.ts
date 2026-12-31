@@ -33,8 +33,27 @@ export class SkillRuntime<Id extends string = string> {
     this.ids = Object.keys(skills) as Id[];
     for (const id of this.ids) {
       const d = skills[id];
-      if (!(d.duration > 0))
+      if (!Number.isFinite(d.duration) || !(d.duration > 0))
         throw new RangeError(`skill "${id}": duration must be positive`);
+      if (!Number.isFinite(d.release) || d.release < 0)
+        throw new RangeError(`skill "${id}": release must be non-negative`);
+      if (!Number.isFinite(d.recovery) || d.recovery < 0)
+        throw new RangeError(`skill "${id}": recovery must be non-negative`);
+      if (d.launch && (!Number.isFinite(d.launch.at) || d.launch.at < 0))
+        throw new RangeError(`skill "${id}": launch.at must be non-negative`);
+      if (d.blink && (!Number.isFinite(d.blink.at) || d.blink.at < 0))
+        throw new RangeError(`skill "${id}": blink.at must be non-negative`);
+      for (let i = 0; i < d.hits.length; i++) {
+        const h = d.hits[i];
+        if (!Number.isFinite(h.at) || !Number.isFinite(h.end) || h.at < 0)
+          throw new RangeError(
+            `skill "${id}": hit[${i}] timings must be non-negative finite numbers`,
+          );
+        if (h.end < h.at)
+          throw new RangeError(
+            `skill "${id}": hit[${i}] end must not precede at`,
+          );
+      }
       if (d.movement && !(d.movement.end > d.movement.start))
         throw new RangeError(
           `skill "${id}": movement must end after it starts`,
@@ -229,7 +248,9 @@ export class SkillRuntime<Id extends string = string> {
       const d = this.skills[a.skill],
         before = a.age;
       a.age = Math.min(d.duration, a.age + step);
-      const crossed = (at: number) => before < at - EPS && a.age >= at - EPS;
+      const crossed = (at: number) =>
+        (before < at - EPS || (at <= EPS && before <= EPS)) &&
+        a.age >= at - EPS;
       for (const [type, at] of [
         ["release", d.release],
         ["recovery", d.recovery],

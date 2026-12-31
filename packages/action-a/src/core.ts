@@ -57,19 +57,48 @@ export function restPose(bones: Bone[]): Pose {
     bones.map((b) => [b.name, { ...identity(), ...b.rest }]),
   );
 }
+function normalizeTrackKeys(keys: Key[]): Key[] {
+  let sorted = true;
+  for (let i = 0; i < keys.length; i++) {
+    const t = keys[i].time;
+    if (!Number.isFinite(t))
+      throw new RangeError("ACTION-A track key time must be finite");
+    if (i > 0 && t < keys[i - 1].time) sorted = false;
+  }
+  return sorted ? keys : [...keys].sort((a, b) => a.time - b.time);
+}
+
 export function sampleTrack(track: Track, time: number): number {
-  const keys = track.keys;
-  if (!keys.length) throw new Error("ACTION-A track requires a key");
-  if (time <= keys[0].time) return keys[0].value;
+  const rawKeys = track.keys;
+  if (!rawKeys.length) throw new Error("ACTION-A track requires a key");
+  const keys = normalizeTrackKeys(rawKeys);
+  if (time < keys[0].time) return keys[0].value;
+  if (time === keys[0].time) {
+    let idx = 0;
+    while (idx + 1 < keys.length && keys[idx + 1].time === time) idx++;
+    return keys[idx].value;
+  }
   for (let n = 1; n < keys.length; n++) {
     const b = keys[n],
       a = keys[n - 1];
     if (time > b.time) continue;
-    const u =
-      a.ease === "hold" ? 0 : (time - a.time) / Math.max(1e-8, b.time - a.time);
+    if (b.time <= a.time) {
+      if (time === b.time) {
+        let idx = n;
+        while (idx + 1 < keys.length && keys[idx + 1].time === time) idx++;
+        return keys[idx].value;
+      }
+      continue;
+    }
+    if (time === b.time) {
+      let idx = n;
+      while (idx + 1 < keys.length && keys[idx + 1].time === time) idx++;
+      return keys[idx].value;
+    }
+    const span = b.time - a.time;
+    const u = a.ease === "hold" ? 0 : (time - a.time) / span;
     const t = a.ease === "smooth" ? smooth(u) : u;
     if (track.interpolation === "hermite") {
-      const span = b.time - a.time;
       const delta =
         track.channel === "rotation" && !track.unwrapped
           ? angleDelta(a.value, b.value)
@@ -147,13 +176,23 @@ export class CompiledClip {
   readonly unwrapped: ReadonlySet<string>;
   readonly bones: Bone[];
   readonly clip: Clip;
+  readonly duration: number;
   constructor(bones: Bone[], clip: Clip) {
+    if (!Number.isFinite(clip.duration) || !(clip.duration > 0))
+      throw new RangeError(
+        `ACTION-A clip "${clip.name}": duration must be a positive finite number`,
+      );
     this.bones = bones;
     this.clip = clip;
+    this.duration = clip.duration;
     const names = new Set(bones.map((b) => b.name));
     this.tracks = clip.tracks
       .filter((t) => names.has(t.bone))
-      .map((track) => ({ target: track.bone, channel: track.channel, track }));
+      .map((track) => ({
+        target: track.bone,
+        channel: track.channel,
+        track: { ...track, keys: normalizeTrackKeys(track.keys) },
+      }));
     this.unwrapped = new Set(
       this.tracks
         .filter((t) => t.channel === "rotation" && t.track.unwrapped)
@@ -163,8 +202,8 @@ export class CompiledClip {
   sample(age: number, buffer: PoseBuffer) {
     const pose = buffer.rest();
     const time = this.clip.loop
-      ? ((age % this.clip.duration) + this.clip.duration) % this.clip.duration
-      : clamp(age, 0, this.clip.duration);
+      ? ((age % this.duration) + this.duration) % this.duration
+      : clamp(age, 0, this.duration);
     for (const t of this.tracks)
       pose[t.target][t.channel] = sampleTrack(t.track, time);
     return pose;
@@ -191,12 +230,48 @@ export interface WorldTransform extends Transform {
   d: number;
 }
 export type WorldPose = Record<string, WorldTransform>;
+function orderedBones(bones: Bone[]): Bone[] {
+  const seen = new Set<string>();
+  let inOrder = true;
+  for (const bone of bones) {
+    if (seen.has(bone.name)) throw new Error(`Duplicate bone "${bone.name}"`);
+    if (bone.parent && !seen.has(bone.parent)) inOrder = false;
+    seen.add(bone.name);
+  }
+  if (inOrder) return bones;
+
+  const byName = new Map<string, Bone>();
+  for (const bone of bones) byName.set(bone.name, bone);
+  const visited = new Set<string>();
+  const visiting = new Set<string>();
+  const sorted: Bone[] = [];
+  const visit = (bone: Bone) => {
+    if (visited.has(bone.name)) return;
+    if (visiting.has(bone.name))
+      throw new Error(`Cyclic bone hierarchy involving "${bone.name}"`);
+    visiting.add(bone.name);
+    if (bone.parent) {
+      const parent = byName.get(bone.parent);
+      if (!parent)
+        throw new Error(
+          `Bone "${bone.name}" references missing parent "${bone.parent}"`,
+        );
+      visit(parent);
+    }
+    visiting.delete(bone.name);
+    visited.add(bone.name);
+    sorted.push(bone);
+  };
+  for (const bone of bones) visit(bone);
+  return sorted;
+}
+
 export function worldPose(
   bones: Bone[],
   local: Pose,
   output: WorldPose = {},
 ): WorldPose {
-  for (const bone of bones) {
+  for (const bone of orderedBones(bones)) {
     const t = local[bone.name],
       p = bone.parent ? output[bone.parent] : undefined;
     if (!t) throw new Error(`Missing bone ${bone.name}`);
@@ -331,15 +406,17 @@ export class Animator {
       this.cursor = age <= 0.04 ? -1e-8 : age - 1e-8;
     }
     decorate?.(next);
+    const durationSec = compiled.duration;
     const first = clip.loop
-      ? Math.floor(Math.max(0, this.cursor) / clip.duration)
+      ? Math.floor(Math.max(0, this.cursor) / durationSec)
       : 0;
-    const last = clip.loop ? Math.floor(age / clip.duration) : 0;
-    for (let loop = first; loop <= Math.min(last, first + 8); loop++)
-      for (const e of clip.events ?? []) {
-        const at = loop * clip.duration + e.time;
-        if (at > this.cursor && at <= age) this.events.push(e.name);
-      }
+    const last = clip.loop ? Math.floor(age / durationSec) : 0;
+    if (Number.isFinite(first) && Number.isFinite(last))
+      for (let loop = first; loop <= Math.min(last, first + 8); loop++)
+        for (const e of clip.events ?? []) {
+          const at = loop * durationSec + e.time;
+          if (at > this.cursor && at <= age) this.events.push(e.name);
+        }
     const elapsed = Math.max(0, clock - this.changedAt),
       dt = clock - this.lastClock;
     const duration = Math.max(...Object.values(this.activeProfile));
