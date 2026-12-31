@@ -124,8 +124,14 @@ export class WeaponTrail {
           previous && sameAttack
             ? previous.y + (input.y - previous.y) * u
             : input.y;
-        const sxScale = input.scaleX ?? 1;
-        const syScale = input.scaleY ?? 1;
+        const prevSx = previous?.scaleX ?? 1;
+        const prevSy = previous?.scaleY ?? 1;
+        const curSx = input.scaleX ?? 1;
+        const curSy = input.scaleY ?? 1;
+        const sxScale =
+          previous && sameAttack ? prevSx + (curSx - prevSx) * u : curSx;
+        const syScale =
+          previous && sameAttack ? prevSy + (curSy - prevSy) * u : curSy;
         sample.base.x = x + arm.x * input.facing * sxScale;
         sample.base.y = y + arm.y * syScale;
         sample.tip.x =
